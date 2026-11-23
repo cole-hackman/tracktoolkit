@@ -271,11 +271,18 @@ function readRecentRotation(userId, presentedRefreshToken) {
  * account deletion). Only hashes of the consumed tokens are kept; the pair
  * itself is plaintext, like the rotation memo, for the same reason.
  *
+ * One entry per user, and it only ever moves forward: an older pair is never
+ * held over a newer one (`holdUnsavedRotation`), and saving an older pair
+ * does not drop a newer one that is still waiting
+ * (`dropUnsavedRotationAfterSave`). Both happen when a resume's save is slow
+ * and another request exchanges the held token in the meantime.
+ *
  * **It does not survive a restart.** A process that dies holding a pair
  * leaves the row on the spent token, and that user's next request is torn
- * down exactly as before. The durable fix is a database-side guard (a
- * `rotatedAt` column or a compare-and-swap on `refresh`) — the same
- * prerequisite as raising `numberOfWorkers` above 1.
+ * down exactly as before. Nothing in this table can fix that: the pair is
+ * held because the database would not take a write. See CLAUDE.md, Account
+ * lifecycle, for what would (checking the row is writable before spending
+ * the token, and a marker column for the crash in between).
  */
 const unsavedRotations = new Map();
 
@@ -288,16 +295,37 @@ function holdUnsavedRotation(userId, consumedTokens, tokens) {
   // Merge with an earlier entry: if a held pair was itself exchanged and that
   // save failed too, every token spent along the way still maps to the newest
   // pair.
-  const consumed = new Set(unsavedRotations.get(userId)?.consumed || []);
+  const existing = unsavedRotations.get(userId);
+  const consumed = new Set(existing?.consumed || []);
   for (const token of consumedTokens || []) {
     if (token) consumed.add(hashRefreshToken(token));
   }
   if (consumed.size === 0) return;
+  // The pair already held is NEWER than this one: its exchange spent this
+  // pair's refresh token. That happens when a resume's save is still failing
+  // while another request has exchanged the held token and could not save
+  // either. Holding the older pair over it would serve a dead refresh token.
+  if (existing && existing.consumed.has(hashRefreshToken(tokens.refresh_token))) {
+    existing.consumed = consumed;
+    return;
+  }
   unsavedRotations.set(userId, {
     consumed,
     tokens,
     expiresAt: Date.now() + ((tokens.expires_in || 3600) * 1000),
   });
+}
+
+/**
+ * The row now holds `savedRefreshToken`, so the held pair is no longer needed
+ * — unless the held pair is newer than what was saved (its exchange spent
+ * that token), in which case the row is still behind and the entry must stay.
+ */
+function dropUnsavedRotationAfterSave(userId, savedRefreshToken) {
+  const entry = unsavedRotations.get(userId);
+  if (!entry) return;
+  if (entry.consumed.has(hashRefreshToken(savedRefreshToken))) return;
+  unsavedRotations.delete(userId);
 }
 
 function readUnsavedRotation(userId, presentedRefreshToken) {
@@ -333,9 +361,12 @@ function heldTokensNow(entry) {
  * user is running, and is deleted when the last one ends. A forget with no
  * save in flight has nothing to tell and records nothing.
  *
- * This narrows the window to what lies between a read and a write; it cannot
- * close a cross-await race. The durable fix is the `rotatedAt` /
- * compare-and-swap guard named on `_resolveInvalidGrant`.
+ * The compare is followed by a conditional write (`_swapStoredTokens`), so
+ * nothing can land between the two. What this does not cover is the first
+ * attempt, and a retry made before any forget: those write unconditionally.
+ * A login that completes while an exchange is still in flight is therefore
+ * written over by that exchange's pair (pinned as a `test.failing` in
+ * tests/token-save-cas.test.js).
  */
 const persistWatches = new Map();
 
@@ -379,6 +410,13 @@ export function forgetRecentRotation(userId) {
 export function clearRecentRotations() {
   recentRotations.clear();
   unsavedRotations.clear();
+}
+
+function tokenSaveSuperseded() {
+  return Object.assign(
+    new Error('Token save abandoned: the stored pair changed during the save'),
+    { code: 'TOKEN_SAVE_SUPERSEDED' },
+  );
 }
 
 /**
@@ -571,9 +609,20 @@ class SoundCloudClient {
    * pair must die with it. If every attempt fails the pair is held in
    * `unsavedRotations` rather than dropped — see there for why dropping it
    * gets the user torn down — and the error is rethrown.
+   *
+   * `expectedRefresh` makes every attempt conditional on the row still
+   * holding that ciphertext (`_swapStoredTokens`). The resume passes it; a
+   * retry after a forget sets it from its own compare. Without it the write
+   * is the unconditional update it has always been: an ordinary refresh, with
+   * nothing held and nothing forgotten, makes no extra query.
    */
-  async _persistRefreshedTokens(userId, newTokens, consumedTokens) {
+  async _persistRefreshedTokens(userId, newTokens, consumedTokens, { expectedRefresh = null } = {}) {
     if (!userId || !newTokens?.access_token || !newTokens?.refresh_token) return false;
+
+    // Ciphertext the row must still hold for the write to go ahead (see
+    // `_swapStoredTokens`). Set by a caller that has just compared the row
+    // (the resume), or below by the compare that follows a forget.
+    let expected = expectedRefresh;
 
     const expiresAt = new Date(Date.now() + ((newTokens.expires_in || 3600) * 1000));
     const data = {
@@ -593,14 +642,19 @@ class SoundCloudClient {
           const stored = await this._readStoredTokens(userId, { distinguishUnreadable: true });
           const replaced = new Set((consumedTokens || []).filter(Boolean));
           if (stored === STORED_UNREADABLE || (stored && !replaced.has(stored.refresh))) {
-            throw Object.assign(new Error('Token save abandoned: the stored pair changed during the save'), { code: 'TOKEN_SAVE_SUPERSEDED' });
+            throw tokenSaveSuperseded();
           }
+          // Write over exactly the row that was just compared, and nothing
+          // that replaces it between that read and the write.
+          if (stored) expected = stored.refreshCiphertext;
         }
         try {
-          await prisma.token.update({ where: { userId }, data: { ...data, updatedAt: new Date() } });
+          const values = { ...data, updatedAt: new Date() };
+          if (expected) await this._swapStoredTokens(userId, expected, values, newTokens.refresh_token);
+          else await prisma.token.update({ where: { userId }, data: values });
           break;
         } catch (error) {
-          if (error?.code === 'P2025') throw error;
+          if (error?.code === 'P2025' || error?.code === 'TOKEN_SAVE_SUPERSEDED') throw error;
           if (attempt < PERSIST_RETRY_DELAYS_MS.length) {
             await sleep(PERSIST_RETRY_DELAYS_MS[attempt]);
             continue;
@@ -620,14 +674,52 @@ class SoundCloudClient {
     } finally {
       watch.end();
     }
-    // Saved: the row is the source of truth again.
-    unsavedRotations.delete(userId);
+    // Saved: the row is the source of truth again, unless a newer pair is
+    // held (possible only when this save was a resume's).
+    dropUnsavedRotationAfterSave(userId, newTokens.refresh_token);
     // The auth memo is now holding the tokens we just replaced. SoundCloud
     // rotates the refresh token on every exchange, so serving the memo after
     // this point would hand out a refresh token that no longer works.
     invalidateCachedAuth(userId);
     rememberRotation(userId, consumedTokens, newTokens);
     return true;
+  }
+
+  /**
+   * Compare-and-swap for the token row: write `values` only if the row's
+   * `refresh` column is still byte-for-byte `expectedRefresh`, the ciphertext
+   * a caller read and compared a moment ago. One UPDATE ... WHERE, so the
+   * check and the write are one statement and nothing can land between them.
+   *
+   * It needs no version column because the ciphertext already is one:
+   * `encrypt()` draws a fresh random nonce, and every writer of this table
+   * (the login upsert, this save, the key-rotation script) writes `refresh`
+   * anew, so any write at all changes it, even one storing the same token.
+   * `server/scripts/rotate-encryption-key.js` guards its writes the same way.
+   *
+   * When nothing was swapped the row is read again to say why:
+   *   - gone: a disconnect or deletion won. Thrown as P2025, like `update`.
+   *   - already holding this pair: an earlier attempt landed although it
+   *     reported failure, or another request saved it. Saved.
+   *   - anything else: superseded. Never written over.
+   * A re-read that fails throws as an ordinary save failure and is retried.
+   */
+  async _swapStoredTokens(userId, expectedRefresh, values, newRefreshToken) {
+    const { count } = await prisma.token.updateMany({
+      where: { userId, refresh: expectedRefresh },
+      data: values,
+    });
+    if (count > 0) return;
+
+    const stored = await this._readStoredTokens(userId, { distinguishUnreadable: true });
+    if (stored === STORED_UNREADABLE) {
+      throw new Error('Token save not confirmed: the stored pair could not be re-read');
+    }
+    if (!stored) {
+      throw Object.assign(new Error('Token save abandoned: the stored pair is gone'), { code: 'P2025' });
+    }
+    if (stored.refresh === newRefreshToken) return;
+    throw tokenSaveSuperseded();
   }
 
   /**
@@ -638,12 +730,16 @@ class SoundCloudClient {
    * The save only overwrites a row that still holds a token this pair
    * replaced. A row that has moved on to something else was written by a
    * later login (the callback forgets the held pair too, but this does not
-   * rely on it), and writing the held pair over it would replace a fresh
-   * grant with an older one. Then the held pair is dropped and null returned.
-   * The read and the write are separated by an await, so this narrows the
-   * race rather than closing it; ciphertext is randomly salted, so the
-   * compare cannot be pushed into the update's WHERE. The durable answer is
-   * the same `rotatedAt` / compare-and-swap guard named above.
+   * rely on it) or by a later exchange of this very pair, and writing the
+   * held pair over either would replace a newer pair with an older one. Then
+   * the held pair is dropped and null returned.
+   *
+   * The read and the write are separated by an await, so the write is a
+   * compare-and-swap on the ciphertext that was read (`_swapStoredTokens`):
+   * whatever lands in between changes that ciphertext and the write does
+   * nothing. This path is not serialised with exchanges (`inFlightRefreshes`
+   * covers only those), which is why it cannot assume the held pair is still
+   * the newest by the time its write arrives.
    */
   async _resumeUnsavedRotation(userId, held) {
     // Forgotten mid-resume (see `persistWatches`): serve nothing.
@@ -664,20 +760,30 @@ class SoundCloudClient {
     if (!stored) return tokens;
     if (stored.refresh === held.tokens.refresh_token) {
       // Already saved (another request got there first).
-      unsavedRotations.delete(userId);
+      dropUnsavedRotationAfterSave(userId, stored.refresh);
       return tokens;
     }
     if (!held.consumed.has(hashRefreshToken(stored.refresh))) {
       logger.warn('[auth] dropping a held token pair: the stored pair has moved on since it was held');
-      forgetRecentRotation(userId);
+      // Drop this pair only. The row may have moved on because a later
+      // exchange of this very pair was saved, and that exchange's successor
+      // may itself be held by now: forgetting everything would lose it, and
+      // would tell a save in flight for it that the row had been replaced.
+      if (unsavedRotations.get(userId)?.tokens.refresh_token === held.tokens.refresh_token) {
+        unsavedRotations.delete(userId);
+      }
       return null;
     }
     try {
-      // No consumed tokens to add: the held entry already maps them.
-      await this._persistRefreshedTokens(userId, tokens, []);
+      // No consumed tokens to add: the held entry already maps them. The
+      // write is conditional on the ciphertext just compared, on every
+      // attempt, so a login, a disconnect or a later exchange that lands
+      // after the read above is never written over.
+      await this._persistRefreshedTokens(userId, tokens, [], { expectedRefresh: stored.refreshCiphertext });
     } catch (error) {
       // P2025: the row went while we held its replacement. Nothing to serve.
-      // Superseded: a login wrote a newer pair; the held one was forgotten.
+      // Superseded: the row changed after the read above (a login, or a later
+      // exchange of this pair). Whoever changed it owns the held map now.
       if (error?.code === 'TOKEN_SAVE_SUPERSEDED') return null;
       if (error?.code === 'P2025') {
         unsavedRotations.delete(userId);
@@ -708,6 +814,9 @@ class SoundCloudClient {
       const expiresAt = row.expiresAt ? new Date(row.expiresAt) : null;
       return {
         refresh: decrypt(row.refresh, this.encryptionKey),
+        // As stored. Only ever compared against the column, never decrypted
+        // again or logged.
+        refreshCiphertext: row.refresh,
         access: row.encrypted ? decrypt(row.encrypted, this.encryptionKey) : null,
         expiresAt: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
       };

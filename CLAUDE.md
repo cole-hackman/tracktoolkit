@@ -670,11 +670,7 @@ correctness mechanism, the other two cover the cases it cannot see:
   tried again (`refreshTokensAndPersist`), and `_resolveInvalidGrant` never
   tears such a token down. The entry is dropped on the first successful save
   and by `forgetRecentRotation`, so disconnect and deletion clear it with the
-  memo. **It does not survive a restart**: a process that dies holding a pair
-  leaves the row on the spent token, and that user is torn down on their next
-  request exactly as before. The durable fix is a database-side guard (a
-  `rotatedAt` column or a compare-and-swap on `refresh`), the same
-  prerequisite as raising `numberOfWorkers`. Three more guards: the
+  memo. Three more guards: the
   re-exchange in `_resolveInvalidGrant` never re-presents a stored token the
   held pair replaced (an older captured token would otherwise tear the user
   down); a resume writes only over a row that still holds a token the pair
@@ -683,9 +679,54 @@ correctness mechanism, the other two cover the cases it cannot see:
   through a per-user generation (`persistWatches`, kept only while a save is
   running): once a disconnect, deletion or login has landed mid-save, the pair
   is never held, remembered or served, and a further retry writes only over a
-  row that still holds a token the pair replaced. All of this narrows a
-  cross-await race and cannot close it; the durable fix is still the
-  `rotatedAt` / compare-and-swap follow-up.
+  row that still holds a token the pair replaced.
+- **Those two compares are compare-and-swaps, and the held map only moves
+  forward.** A resume, and a retry after a forget, read the row, check it
+  holds a token the pair replaced, and then write with
+  `updateMany({ where: { userId, refresh: <the ciphertext just read> } })`
+  (`_swapStoredTokens`). The ciphertext works as a version stamp with no
+  schema change: `encrypt()` uses a random nonce and every writer of the
+  table writes `refresh` anew, so any write changes it. On a miss the row is
+  read again: gone is P2025, already holding this pair is a save, anything
+  else is superseded and left alone. This matters because a resume is **not**
+  serialised with exchanges (`inFlightRefreshes` covers only those). With a
+  pair held and its save stalled in the pool, another request could exchange
+  the held token; the stalled save then landed the older pair over the newer
+  one, or dropped or replaced the newer held pair, and the user was torn down
+  an hour later. So `holdUnsavedRotation` never holds an older pair over a
+  newer one, a successful save drops the held pair only if that pair is not
+  newer than what was saved, and a resume that finds the row moved on drops
+  its own pair only (it no longer calls `forgetRecentRotation`).
+  `tests/token-save-cas.test.js` pins each schedule;
+  `tests/token-lifecycle-schedules.test.js` runs seeded random ones
+  (`TOKEN_SCHEDULE_SEEDS=20000` for more).
+
+What is still open here, in order of how much it matters:
+
+1. **A held pair does not survive a restart.** A process that dies holding a
+   pair leaves the row on the spent token, and that user is torn down on
+   their next request. No change to this table fixes it, with or without a
+   new column, because the pair is held exactly when the database would not
+   take a write. Proposals, none built: (a) no schema: before the exchange,
+   touch the row with the same conditional `updateMany` and do not exchange
+   if that fails, so a token is spent only when the row has just been
+   writable; (b) schema: a nullable `rotationStartedAt` on `tokens`, set by
+   that touch and cleared by the save, so that after a crash in between the
+   classifier answers "do not know" instead of "revoked"; (c) no schema, a
+   mitigation only: retry held saves from an unref'd timer and on SIGTERM, so
+   a pair stays memory-only for seconds after the database recovers rather
+   than until the user's next request.
+2. **The first save attempt after an exchange is unconditional**, and so is a
+   retry made before any forget. A login that completes while an exchange is
+   in flight is written over by the older grant's new pair
+   (`test.failing` in `tests/token-save-cas.test.js`). Whether that hurts
+   depends on whether SoundCloud invalidates the older grant when a user logs
+   in again, which is not known. Closing it means reading and comparing the
+   row before every save or, better, before every exchange (proposal (a)
+   gives the save its expected ciphertext for free). Not done because it
+   puts a read and a new refusal on the path every refresh takes.
+3. **The conditional save does not lift the one-worker constraint** below.
+   It makes the write safe across processes; the classifier's read is not.
 
 **Every SoundCloud call must run inside a token context**, or the same teardown
 arrives by a different door. `authenticateUser` opens one with

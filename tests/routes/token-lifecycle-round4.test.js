@@ -23,6 +23,15 @@ const writeTokenRow = async (args) => {
   return {};
 };
 const tokenUpdate = jest.fn(writeTokenRow);
+// The conditional save (a resume, or a retry after a forget): it changes the
+// row only if its `refresh` ciphertext is still the one named. The write goes
+// through `tokenUpdate`, so a test that fails or counts saves there covers
+// both statements.
+const tokenUpdateMany = jest.fn(async (args) => {
+  if (!storedTokenRow || args.where.refresh !== storedTokenRow.refresh) return { count: 0 };
+  await tokenUpdate({ where: { userId: args.where.userId }, data: args.data });
+  return { count: 1 };
+});
 const tokenFindUnique = jest.fn(async () => storedTokenRow ?? null);
 const tokenDeleteMany = jest.fn(async () => { storedTokenRow = null; return { count: 1 }; });
 const userUpdate = jest.fn().mockResolvedValue({});
@@ -36,7 +45,7 @@ const userFindUnique = jest.fn(async () => ({
 
 const prismaMock = {
   user: { findUnique: userFindUnique, update: userUpdate },
-  token: { update: tokenUpdate, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
+  token: { update: tokenUpdate, updateMany: tokenUpdateMany, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
   growthAction: { create: jest.fn().mockResolvedValue({}) },
 };
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
