@@ -40,6 +40,8 @@ jest.unstable_mockModule('../../server/lib/analytics.js', () => ({
 
 const { default: authRoutes } = await import('../../server/routes/auth.js');
 const { unsignSession, parseSessionData } = await import('../../server/lib/session.js');
+const { runInTokenLane, clearTokenLanes } = await import('../../server/lib/token-lane.js');
+const { forgetRecentRotation } = await import('../../server/lib/soundcloud-client.js');
 
 const app = express();
 app.use(cookieParser());
@@ -48,11 +50,42 @@ app.use('/api/auth', authRoutes);
 beforeEach(() => {
   userUpsert.mockClear();
   tokenUpsert.mockClear();
+  forgetRecentRotation.mockClear();
   exchangeCodeForTokens.mockClear().mockResolvedValue({
     access_token: 'at', refresh_token: 'rt', expires_in: 3600,
   });
   getMe.mockClear().mockResolvedValue({
     id: 555, username: 'dj', display_name: 'DJ', avatar_url: 'https://cdn/a.jpg',
+  });
+});
+
+describe('OAuth callback — the token lane', () => {
+  // server/lib/token-lane.js. A refresh still saving the previous grant's
+  // rotation has to finish before this login's pair is stored, or its save
+  // lands over the login. The running operation here is a stand-in.
+  afterEach(() => clearTokenLanes());
+
+  test('the login\'s pair is stored only after a running token operation has settled, then the memos are forgotten', async () => {
+    let finish;
+    const running = runInTokenLane('user-1', () => new Promise((resolve) => { finish = resolve; }));
+
+    const response = request(app)
+      .get('/api/auth/callback?code=abc123')
+      .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com'])
+      .then((r) => r);
+    while (userUpsert.mock.calls.length === 0) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tokenUpsert).not.toHaveBeenCalled();      // waiting its turn
+    expect(forgetRecentRotation).not.toHaveBeenCalled();
+
+    finish();
+    await running;
+    expect((await response).status).toBe(302);
+    expect(tokenUpsert).toHaveBeenCalledTimes(1);
+    expect(tokenUpsert.mock.calls[0][0].where).toEqual({ userId: 'user-1' });
+    expect(forgetRecentRotation).toHaveBeenCalledWith('user-1');
+    expect(tokenUpsert.mock.invocationCallOrder[0])
+      .toBeLessThan(forgetRecentRotation.mock.invocationCallOrder[0]);
   });
 });
 

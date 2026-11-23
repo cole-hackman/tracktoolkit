@@ -18,6 +18,7 @@
 import prisma from './prisma.js';
 import logger from './logger.js';
 import { signOut, forgetRecentRotation } from './soundcloud-client.js';
+import { runInTokenLane, TOKEN_LANE_MAX_WAIT_MS } from './token-lane.js';
 import { invalidateCachedAuth } from './auth-cache.js';
 import { requestCache } from './request-cache.js';
 import { dropSnapshots } from './snapshot-cache.js';
@@ -48,22 +49,29 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
   // the token is still readable from the caller when we use it.
   if (accessToken) await signOut(accessToken);
 
-  // deleteMany, not delete: the token row may already be gone (a second
-  // disconnect, or a revocation racing a manual one) and that is not an error.
-  try {
-    await prisma.token.deleteMany({ where: { userId } });
-  } finally {
-    // The auth memo holds DECRYPTED tokens for 30s — the landmine documented
-    // in STATE.md. This runs immediately after the delete, in a finally, so no
-    // later failure in this function can leave the memo serving credentials
-    // whose database row is already gone. Invalidating when the delete itself
-    // failed is harmless: a miss only costs one lookup.
-    invalidateCachedAuth(userId);
-    // The rotation memo in soundcloud-client.js holds the last refresh's
-    // plaintext pair for a minute, so that a route's second call is not told
-    // its spent refresh token means revocation. Those tokens are gone too.
-    forgetRecentRotation(userId);
-  }
+  // The delete and the forgetting that goes with it are one token operation
+  // (token-lane.js): a refresh that is saving a rotated pair finishes first,
+  // and none starts between the row going and the memos being dropped. When
+  // this runs as part of a refresh that found the grant revoked, it is
+  // already inside that operation and runs inline.
+  await runInTokenLane(userId, async () => {
+    // deleteMany, not delete: the token row may already be gone (a second
+    // disconnect, or a revocation racing a manual one) and that is not an error.
+    try {
+      await prisma.token.deleteMany({ where: { userId } });
+    } finally {
+      // The auth memo holds DECRYPTED tokens for 30s — the landmine documented
+      // in STATE.md. This runs immediately after the delete, in a finally, so no
+      // later failure in this function can leave the memo serving credentials
+      // whose database row is already gone. Invalidating when the delete itself
+      // failed is harmless: a miss only costs one lookup.
+      invalidateCachedAuth(userId);
+      // The rotation memo in soundcloud-client.js holds the last refresh's
+      // plaintext pair for a minute, so that a route's second call is not told
+      // its spent refresh token means revocation. Those tokens are gone too.
+      forgetRecentRotation(userId);
+    }
+  }, { maxWaitMs: TOKEN_LANE_MAX_WAIT_MS });
 
   await prisma.user.update({
     where: { id: userId },
@@ -79,4 +87,29 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
   // No identifiers: the reason is the only thing worth correlating, and
   // per-account logging is what the account-deletion path deliberately avoids.
   logger.info('[account] disconnected', { reason });
+}
+
+/**
+ * Store the pair a login just obtained, and forget what this process
+ * remembered about the pair before it.
+ *
+ * One token operation (token-lane.js), like a refresh: a refresh that is
+ * still saving the previous grant's rotation finishes first, so its save
+ * cannot land over this pair, and nothing can start between the row changing
+ * and the memos being dropped. The memos matter because a held, unsaved pair
+ * from before the login must never be written over the login's.
+ *
+ * @param {string} userId  internal User.id
+ * @param {{ encrypted: string, refresh: string, expiresAt: Date }} pair  already encrypted
+ */
+export async function storeLoginTokens(userId, { encrypted, refresh, expiresAt }) {
+  if (!userId) throw new Error('storeLoginTokens requires a userId');
+  await runInTokenLane(userId, async () => {
+    await prisma.token.upsert({
+      where: { userId },
+      update: { encrypted, refresh, expiresAt, updatedAt: new Date() },
+      create: { userId, encrypted, refresh, expiresAt },
+    });
+    forgetRecentRotation(userId);
+  }, { maxWaitMs: TOKEN_LANE_MAX_WAIT_MS });
 }

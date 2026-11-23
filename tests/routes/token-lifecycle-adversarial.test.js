@@ -232,7 +232,7 @@ describe('held pair vs a teardown or login inside the save-retry loop', () => {
     expect(decrypt(storedTokenRow.refresh, KEY)).toBe('login-refresh');
   });
 
-  test('a disconnect during a retry sleep: P2025 on the next attempt, nothing held', async () => {
+  test('a disconnect during a retry sleep: the retry finds the row gone, nothing held', async () => {
     const sc = rotatingSoundCloud();
     tokenUpdate.mockImplementationOnce(async () => {
       await disconnectUser('user-1', { reason: 'user' });
@@ -241,7 +241,11 @@ describe('held pair vs a teardown or login inside the save-retry loop', () => {
 
     const res = await request(app).get('/probe').set('Cookie', sessionCookie());
     expect(res.status).toBe(500);
-    expect(tokenUpdate).toHaveBeenCalledTimes(2);   // retried once, then P2025
+    // One update, not two. The retry has seen a forget, so it reads the row
+    // first, finds it gone and ends there (P2025) without issuing a write. It
+    // used to send the second update and let the database say P2025, and a
+    // login inserting its row in between would have been written over.
+    expect(tokenUpdate).toHaveBeenCalledTimes(1);
 
     advanceClock(61_000);
     await runWithTokenContext({ userId: 'user-1' },

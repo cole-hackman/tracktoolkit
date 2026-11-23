@@ -4,7 +4,8 @@ import { createPkcePair } from '../lib/pkce.js';
 import { signSession, unsignSession, parseSessionData, createSessionCookieOptions } from '../lib/session.js';
 import { encrypt } from '../lib/crypto.js';
 import { soundcloudClient, signOut, forgetRecentRotation } from '../lib/soundcloud-client.js';
-import { disconnectUser } from '../lib/account-lifecycle.js';
+import { disconnectUser, storeLoginTokens } from '../lib/account-lifecycle.js';
+import { runInTokenLane, TOKEN_LANE_MAX_WAIT_MS } from '../lib/token-lane.js';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
 import { safeError } from '../lib/safe-error.js';
@@ -158,23 +159,14 @@ router.get('/callback', async (req, res) => {
       }
     });
 
-    // Store encrypted tokens
-    await prisma.token.upsert({
-      where: { userId: user.id },
-      update: {
-        encrypted: encryptedAccessToken,
-        refresh: encryptedRefreshToken,
-        expiresAt,
-        updatedAt: new Date()
-      },
-      create: {
-        userId: user.id,
-        encrypted: encryptedAccessToken,
-        refresh: encryptedRefreshToken,
-        expiresAt
-      }
+    // Store encrypted tokens. One token operation with the forget that follows
+    // it: a held unsaved pair must never overwrite this login's, and a refresh
+    // still saving the previous grant's rotation must not land over it.
+    await storeLoginTokens(user.id, {
+      encrypted: encryptedAccessToken,
+      refresh: encryptedRefreshToken,
+      expiresAt,
     });
-    forgetRecentRotation(user.id); // a held unsaved pair must never overwrite this login's
 
     // Create session data
     const sessionData = {
@@ -305,16 +297,21 @@ router.delete('/account', authenticateUser, async (req, res) => {
     // drops the authorization on SoundCloud's side rather than leaving a live
     // grant pointing at data we no longer hold. Never throws.
     await signOut(req.accessToken);
-    await prisma.user.delete({ where: { id } });
-    // The user row and its tokens are gone; drop the memo and any cached
-    // library payloads so nothing survives the deletion in process memory.
-    // The auth memo holds DECRYPTED tokens for 30s and the rotation memo holds
-    // the last refresh's pair for a minute, so without these two a request
-    // arriving inside the window would keep working — and writing — against an
-    // account whose row no longer exists. tests/routes/account-deletion.test.js
-    // asserts both through this route, not by calling them directly.
-    invalidateCachedAuth(id);
-    forgetRecentRotation(id);
+    // The delete and the forgetting are one token operation (token-lane.js):
+    // a refresh that is saving a rotated pair finishes first, and none starts
+    // between the row going and the memos being dropped.
+    await runInTokenLane(id, async () => {
+      await prisma.user.delete({ where: { id } });
+      // The user row and its tokens are gone; drop the memo and any cached
+      // library payloads so nothing survives the deletion in process memory.
+      // The auth memo holds DECRYPTED tokens for 30s and the rotation memo holds
+      // the last refresh's pair for a minute, so without these two a request
+      // arriving inside the window would keep working — and writing — against an
+      // account whose row no longer exists. tests/routes/account-deletion.test.js
+      // asserts both through this route, not by calling them directly.
+      invalidateCachedAuth(id);
+      forgetRecentRotation(id);
+    }, { maxWaitMs: TOKEN_LANE_MAX_WAIT_MS });
     requestCache.invalidateUser(id);
     dropInvalidationMarks(id);
     await dropSnapshots(id);

@@ -58,6 +58,7 @@ const { invalidateUserCollections, invalidationMarkCount, __resetCacheCoordinati
 const { requestCache } = await import('../../server/lib/request-cache.js');
 const { setCachedAuth, getCachedAuth, clearAuthCache } =
   await import('../../server/lib/auth-cache.js');
+const { runInTokenLane, clearTokenLanes } = await import('../../server/lib/token-lane.js');
 
 // Mirrors server/index.js: express.json(), cookieParser(), then
 // rejectUntrustedOrigin on /api. The origin check is the only CSRF guard the
@@ -145,6 +146,48 @@ describe('DELETE /api/auth/account', () => {
     expect(userDelete).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
     expect(invalidationMarkCount()).toBe(1);
+  });
+});
+
+describe('the token lane: a deletion or a disconnect waits for a token operation that is running', () => {
+  // server/lib/token-lane.js. A refresh that is saving a rotated pair has to
+  // finish before the row goes, and nothing may start between the row going
+  // and the memos being dropped. The running operation here is a stand-in.
+  afterEach(() => clearTokenLanes());
+
+  function operationInProgress() {
+    let finish;
+    const running = runInTokenLane('user-1', () => new Promise((resolve) => { finish = resolve; }));
+    return { finish: () => { finish(); return running; } };
+  }
+  const turns = async () => { for (let i = 0; i < 50; i += 1) await new Promise((r) => setImmediate(r)); };
+
+  test('DELETE /api/auth/account does not delete the user until it has settled', async () => {
+    const operation = operationInProgress();
+    const response = request(app).delete('/api/auth/account').send({ confirm: 'DELETE' }).then((r) => r);
+    await turns();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(signOut).toHaveBeenCalled();           // the route is at the lane
+    expect(userDelete).not.toHaveBeenCalled();
+    expect(forgetRecentRotation).not.toHaveBeenCalled();
+
+    await operation.finish();
+    expect((await response).status).toBe(200);
+    expect(userDelete).toHaveBeenCalledTimes(1);
+    expect(forgetRecentRotation).toHaveBeenCalledWith('user-1');
+  });
+
+  test('POST /api/auth/disconnect does not delete the tokens until it has settled', async () => {
+    const operation = operationInProgress();
+    const response = request(app).post('/api/auth/disconnect').then((r) => r);
+    await turns();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tokenDeleteMany).not.toHaveBeenCalled();
+
+    await operation.finish();
+    expect((await response).status).toBe(200);
+    expect(tokenDeleteMany).toHaveBeenCalledTimes(1);
+    expect(forgetRecentRotation).toHaveBeenCalledWith('user-1');
   });
 });
 
