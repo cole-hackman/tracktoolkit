@@ -650,8 +650,8 @@ correctness mechanism, the other two cover the cases it cannot see:
 - **The rotation memo is an optimisation.** `rememberRotation` /
   `readRecentRotation` keep the last exchange's result for 60s
   (`SC_ROTATION_MEMO_TTL_MS`) keyed by the refresh token it spent, so the
-  second call is answered without a network round trip at all. The in-flight
-  mutex beside it only collapses refreshes that *overlap*; this covers the
+  second call is answered without a network round trip at all. The lane
+  (below) only shares refreshes that *overlap*; this covers the
   sequential case, which is the common one. It holds plaintext tokens, so it
   is dropped by `disconnectUser` and by `DELETE /api/auth/account`, exactly
   like the auth memo. The recovery path deliberately does **not** write it: its
@@ -667,66 +667,103 @@ correctness mechanism, the other two cover the cases it cannot see:
   new pair goes into `unsavedRotations` — userId → sha256 of each consumed
   refresh token plus the plaintext pair, no TTL — and the error is rethrown.
   A caller presenting a consumed token is served the held pair and the save is
-  tried again (`refreshTokensAndPersist`), and `_resolveInvalidGrant` never
-  tears such a token down. The entry is dropped on the first successful save
-  and by `forgetRecentRotation`, so disconnect and deletion clear it with the
-  memo. Three more guards: the
-  re-exchange in `_resolveInvalidGrant` never re-presents a stored token the
-  held pair replaced (an older captured token would otherwise tear the user
-  down); a resume writes only over a row that still holds a token the pair
-  replaced, never over a later login's pair; and the OAuth callback calls
-  `forgetRecentRotation` after its upsert. A save or resume in flight is told about a forget
-  through a per-user generation (`persistWatches`, kept only while a save is
-  running): once a disconnect, deletion or login has landed mid-save, the pair
-  is never held, remembered or served, and a further retry writes only over a
-  row that still holds a token the pair replaced.
-- **Those two compares are compare-and-swaps, and the held map only moves
-  forward.** A resume, and a retry after a forget, read the row, check it
-  holds a token the pair replaced, and then write with
-  `updateMany({ where: { userId, refresh: <the ciphertext just read> } })`
-  (`_swapStoredTokens`). The ciphertext works as a version stamp with no
-  schema change: `encrypt()` uses a random nonce and every writer of the
-  table writes `refresh` anew, so any write changes it. On a miss the row is
-  read again: gone is P2025, already holding this pair is a save, anything
-  else is superseded and left alone. This matters because a resume is **not**
-  serialised with exchanges (`inFlightRefreshes` covers only those). With a
-  pair held and its save stalled in the pool, another request could exchange
-  the held token; the stalled save then landed the older pair over the newer
-  one, or dropped or replaced the newer held pair, and the user was torn down
-  an hour later. So `holdUnsavedRotation` never holds an older pair over a
-  newer one, a successful save drops the held pair only if that pair is not
-  newer than what was saved, and a resume that finds the row moved on drops
-  its own pair only (it no longer calls `forgetRecentRotation`).
-  `tests/token-save-cas.test.js` pins each schedule;
-  `tests/token-lifecycle-schedules.test.js` runs seeded random ones
-  (`TOKEN_SCHEDULE_SEEDS=20000` for more).
+  tried again (a "resume", in `_refreshOnce`), and `_resolveInvalidGrant`
+  never tears such a token down, nor re-presents a stored token the held pair
+  replaced. The entry is dropped when its pair is saved and by
+  `forgetRecentRotation`, so disconnect, deletion and a login clear it with
+  the memo.
+- **One token operation per user at a time** (`server/lib/token-lane.js`).
+  A refresh is one operation from its first decision to its last piece of
+  bookkeeping, a resume included. So are the login callback's upsert
+  (`storeLoginTokens` in `account-lifecycle.js`), a disconnect's token delete
+  and the account deletion, each together with the `forgetRecentRotation`
+  that follows it. The next operation for that user starts when the one
+  before has settled. This is what the earlier guards could not do one case
+  at a time: a resume used to run beside exchanges, and with its save stalled
+  in the pool another request could exchange the held token, after which the
+  stalled save landed the older pair, or dropped or replaced the newer held
+  one, and the user was torn down an hour later. Details that matter:
+  - A caller presenting the **same** refresh token as the running refresh
+    shares its promise; one presenting another token waits and then decides
+    for itself. Callers of an exchange always waited on it; now callers of a
+    resume do too.
+  - A login, a disconnect and a deletion wait at most
+    `TOKEN_LANE_MAX_WAIT_MS` (15 s) and then go ahead without the lane, so a
+    refresh stuck on a dead connection cannot keep someone from logging back
+    in or leaving. A refresh waits without a bound.
+  - A call made from inside the user's own operation runs inline (an
+    `AsyncLocalStorage` marks it): a revocation found during a refresh tears
+    the connection down as part of that refresh.
+  - Anything new that writes `tokens` or calls `forgetRecentRotation` has to
+    go through `runInTokenLane`, or it is back in the position described
+    next.
+- **Behind the lane, a second line for a writer that did not wait.** It is
+  not a guarantee and it has a known hole (open item 2):
+  - A save or a resume takes a watch (`persistWatches`) when it begins, and
+    `forgetRecentRotation` bumps it. After a forget the next write reads the
+    row and then writes with
+    `updateMany({ where: { userId, refresh: <the ciphertext just read> } })`
+    (`_swapStoredTokens`); a resume writes that way on every attempt. The
+    ciphertext works as a version stamp with no schema change: `encrypt()`
+    uses a random nonce and every writer of the table writes `refresh` anew.
+    A row that is gone ends the save (P2025) without a write. On a missed
+    swap the row is read again: gone is P2025; already holding this pair is a
+    save; holding a token the pair still replaces under a new ciphertext (a
+    re-encryption) is retried; unreadable is retried; anything else is
+    superseded and left alone.
+  - If a forget was seen at any point, nothing is held, remembered or
+    returned, even when the write had landed and only its acknowledgement
+    came late.
+  - Held pairs carry the `sequence` of their exchange. An older pair never
+    replaces a newer held one, a save drops the held pair only if it is the
+    one saved or older, and a resume that finds the row moved on forgets its
+    own pair and what the rotation memo says about it, nothing newer.
+  `tests/token-lane.test.js` covers the lane, `tests/token-save-cas.test.js`
+  one schedule per test (the lane, the second line with the lane taken out,
+  and writers that did not wait), and
+  `tests/token-lifecycle-schedules.test.js` seeded random schedules in both
+  modes (`TOKEN_SCHEDULE_SEEDS=2000` for more).
 
 What is still open here, in order of how much it matters:
 
 1. **A held pair does not survive a restart.** A process that dies holding a
    pair leaves the row on the spent token, and that user is torn down on
-   their next request. No change to this table fixes it, with or without a
-   new column, because the pair is held exactly when the database would not
-   take a write. Proposals, none built: (a) no schema: before the exchange,
-   touch the row with the same conditional `updateMany` and do not exchange
-   if that fails, so a token is spent only when the row has just been
-   writable; (b) schema: a nullable `rotationStartedAt` on `tokens`, set by
-   that touch and cleared by the save, so that after a crash in between the
-   classifier answers "do not know" instead of "revoked"; (c) no schema, a
-   mitigation only: retry held saves from an unref'd timer and on SIGTERM, so
-   a pair stays memory-only for seconds after the database recovers rather
-   than until the user's next request.
-2. **The first save attempt after an exchange is unconditional**, and so is a
-   retry made before any forget. A login that completes while an exchange is
-   in flight is written over by the older grant's new pair
-   (`test.failing` in `tests/token-save-cas.test.js`). Whether that hurts
+   their next request. Nothing can make the pair itself durable, because it
+   is held exactly when the database would not take a write. What can change
+   is how often it happens and what it costs. Proposals, none built:
+   (a) no schema: before the exchange, touch the row with the same
+   conditional `updateMany` and do not exchange if that fails, so a token is
+   spent only when the row has just been writable; (b) schema: a nullable
+   `rotationStartedAt` on `tokens`, set by that touch and cleared by the
+   save. It does not save the pair either, but after a crash in between the
+   classifier can answer "do not know" (log in again) instead of "revoked"
+   (tokens deleted, six-day clock started); (c) no schema, a mitigation
+   only: retry held saves from an unref'd timer and on SIGTERM, so a pair
+   stays memory-only for seconds after the database recovers rather than
+   until the user's next request.
+2. **A row written without the lane, during an exchange, is written over.**
+   A save that has seen no forget issues the ordinary unconditional update,
+   and the watch starts at the save, not at the exchange. In this process
+   that takes a login that gave up its 15 s wait, or new code that skips the
+   lane (`test.failing` in `tests/token-save-cas.test.js`). Whether it hurts
    depends on whether SoundCloud invalidates the older grant when a user logs
    in again, which is not known. Closing it means reading and comparing the
    row before every save or, better, before every exchange (proposal (a)
    gives the save its expected ciphertext for free). Not done because it
    puts a read and a new refusal on the path every refresh takes.
-3. **The conditional save does not lift the one-worker constraint** below.
-   It makes the write safe across processes; the classifier's read is not.
+3. **A forget that arrives late is believed.** The second line treats every
+   forget as "this pair is no longer the user's". If something forgets
+   without the lane after the row it wrote is already in use (a login whose
+   acknowledgement is slow), a save in flight for the *new* row sees that
+   forget, and if all its attempts then fail the pair is not held. The lane
+   prevents the ordering; the random schedules with the lane taken out did
+   not produce it in 15,000 runs with the watch starting at the save, and
+   did when the watch was moved to the start of the exchange, which is why
+   it starts where it does.
+4. **A token operation that never settles blocks that user's refreshes**
+   until the process restarts. That was already true of callers sharing an
+   exchange; it is now also true behind a resume. Logins, disconnects and
+   deletions are not blocked for more than 15 s.
 
 **Every SoundCloud call must run inside a token context**, or the same teardown
 arrives by a different door. `authenticateUser` opens one with
@@ -739,14 +776,16 @@ equal to the stored one, and the account was torn down. `_refreshAndPersistNow`
 now **refuses** a context-free exchange instead of rotating and discarding, so
 a caller that forgets fails loudly rather than costing somebody their account.
 
-**One worker is a correctness constraint here, not a performance one.** Inside
-one process the in-flight map holds its entry until the persist completes, so a
-second caller either joins that promise or reads the rotated row. Across
-processes there is no such ordering: two instances present the same token, the
-loser reads the row before the winner's `token.update` lands, finds it still
-equal to what it presented, and disconnects a live user. `infra/main.bicep`
-pins `numberOfWorkers: 1`. Raising it needs a database-side guard first — a
-compare-and-swap on `refresh`, or a `rotatedAt` the loser can compare against.
+**One worker is a correctness constraint here, not a performance one.** The
+lane orders one process. Across processes there is no such ordering: two
+instances present the same token, the loser reads the row before the winner's
+save lands, finds it still equal to what it presented, and disconnects a live
+user. `infra/main.bicep` pins `numberOfWorkers: 1`. The conditional write
+described above is **not** the guard that would lift this: it protects a
+save, and the decision that goes wrong is the classifier's read. Raising the
+worker count needs a way for one process to see that another is in the middle
+of a rotation, which is the `rotationStartedAt` marker of proposal (b),
+claimed with a conditional update before the exchange.
 
 `tests/routes/token-refresh.test.js` covers all of this against a mock
 SoundCloud that rotates and refuses spent tokens the way the real one does;
@@ -1182,14 +1221,15 @@ less — the timeout means it costs nothing either way, so it stays.
    revocation classifier (`_resolveInvalidGrant` in
    `server/lib/soundcloud-client.js`) decides whether a grant is gone by
    comparing the refresh token presented against the one in the row. Within one
-   process the in-flight refresh map guarantees the row has been updated before
+   process the token lane guarantees the row has been updated before
    any second caller reads it; across processes it does not, so two instances
    presenting the same token at a 401 can have the loser read a pre-update row,
    find it equal to what it presented, and **disconnect a live user**. The
    worst case of scaling out is therefore a destroyed account, not a stale
-   list. Before raising `numberOfWorkers`, put a database-side guard on the
-   rotation — a compare-and-swap on `tokens.refresh`, or a `rotatedAt` the
-   loser can compare against.
+   list. Before raising `numberOfWorkers`, give one process a way to see that
+   another is mid-rotation: the `rotationStartedAt` marker described under
+   Account lifecycle (proposal (b)). The conditional save that exists now
+   protects a write and does not do this.
 
 7. **Static Export Limitation**: `next export` doesn't support Next.js API routes. All server logic must live in the Express backend. The frontend is pure client-side React.
 
