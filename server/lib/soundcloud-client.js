@@ -419,6 +419,11 @@ export function forgetRecentRotation(userId) {
   }
 }
 
+/** Test seam: how many users have a save being watched for a forget. */
+export function persistWatchCount() {
+  return persistWatches.size;
+}
+
 /** Drop every remembered rotation and held pair, and anything a test left
  *  running or waiting in the lane. Tests only. */
 export function clearRecentRotations() {

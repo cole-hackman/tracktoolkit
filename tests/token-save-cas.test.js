@@ -127,7 +127,7 @@ const { encrypt, decrypt } = await import('../server/lib/crypto.js');
 const { runWithTokenContext } = await import('../server/lib/token-context.js');
 const { clearAuthCache, setCachedAuth, getCachedAuth } = await import('../server/lib/auth-cache.js');
 const { disconnectUser, storeLoginTokens } = await import('../server/lib/account-lifecycle.js');
-const { soundcloudClient, clearRecentRotations, forgetRecentRotation } =
+const { soundcloudClient, clearRecentRotations, forgetRecentRotation, persistWatchCount } =
   await import('../server/lib/soundcloud-client.js');
 
 const KEY = process.env.ENCRYPTION_KEY;
@@ -705,6 +705,34 @@ describe('2. operations that overlap anyway: held pairs are ordered by exchange'
     expect(tornDown()).toBe(false);
   });
 
+  test('a resume that finds the row moved on leaves a newer rotation\'s memo alone', async () => {
+    const sc = soundCloud();
+    await holdAPair();
+    const slowRead = deferred();
+    let reads = 0;
+    parkRead = async () => { reads += 1; if (reads === 1) await slowRead.promise; };
+    const a = callAs('stale-access', 'good-refresh');      // A: resume, its read not yet executed
+    await settle();
+    expect(reads).toBe(1);
+
+    await callAs('stale-access', 'good-refresh');          // B: another resume saves refresh-1
+    sc.expired.add('access-1');
+    await callAs('access-1', 'refresh-1');                 // C: 1 -> 2, saved; the memo now maps refresh-1
+    expect(stored()).toBe('refresh-2');
+
+    slowRead.resolve();                                    // A reads refresh-2: moved on, drops ITS pair
+    await a.catch(() => {});
+    await settle();
+
+    // A second call of C's request still holds ('access-1', 'refresh-1').
+    // The memo answers it; without the memo it would spend a refused
+    // exchange on the spent token first.
+    sc.presented.length = 0;
+    await callAs('access-1', 'refresh-1');
+    expect(sc.presented).toEqual([]);
+    expect(tornDown()).toBe(false);
+  });
+
   test('a resume that finds the row gone, heard late, does not drop a later login\'s held pair', async () => {
     const sc = soundCloud();
     await holdAPair();
@@ -816,6 +844,27 @@ describe('3a. a login or a disconnect that did not wait, during a resume', () =>
     expect(row).toBeNull();
     expect(writes).toEqual([]);
     expect(await soundcloudClient._resolveInvalidGrant('good-refresh', USER)).toBeNull();
+  });
+
+  test('a disconnect lands while the resume is reading: the held pair is not served', async () => {
+    soundCloud();
+    await holdAPair();
+    advanceClock(61_000);
+    clearAuthCache();
+    const used = recordAccessTokens();
+    // The read fails, which on its own means "no evidence, serve the held
+    // pair". But a forget happened during it.
+    parkRead = async () => {
+      parkRead = null;
+      row = null;
+      forgetRecentRotation(USER);
+      throw poolTimeout();
+    };
+
+    await expect(callAs('stale-access', 'good-refresh')).rejects.toThrow();
+
+    expect(used).not.toContain('access-1');
+    expect(stored()).toBeNull();
   });
 
   test('the row is unreadable and nothing else happened: the held pair is served and stays held', async () => {
@@ -1130,6 +1179,39 @@ describe('3b. a login or a disconnect that did not wait, during an exchange and 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+describe('no save is left being watched once it has ended', () => {
+  // A watch is how a save hears about a forget. One that is never released
+  // keeps an entry per user for the life of the process.
+  test('after a save that worked', async () => {
+    soundCloud();
+    await callAs('stale-access', 'good-refresh');
+    expect(persistWatchCount()).toBe(0);
+  });
+
+  test('after a save that failed and left its pair held, and after the resume that saved it', async () => {
+    soundCloud();
+    await holdAPair();
+    expect(persistWatchCount()).toBe(0);
+    await callAs('stale-access', 'good-refresh');
+    expect(stored()).toBe('refresh-1');
+    expect(persistWatchCount()).toBe(0);
+  });
+
+  test('after a save that was superseded, and one whose row was gone', async () => {
+    const sc = soundCloud();
+    await holdAPair();
+    setRow('login-access-1', 'login-refresh-1');
+    await callAs('stale-access', 'good-refresh').catch(() => {});
+    expect(persistWatchCount()).toBe(0);
+
+    row = null;
+    sc.expired.add('login-access-1');
+    await expect(callAs('login-access-1', 'login-refresh-1')).rejects.toThrow();
+    expect(sc.presented).toContain('login-refresh-1');   // it did exchange, and the save found no row
+    expect(persistWatchCount()).toBe(0);
+  });
+});
+
 describe('the ordinary save is unchanged', () => {
   test('a refresh with nothing held and nothing forgotten is one unconditional update', async () => {
     soundCloud();
