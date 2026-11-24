@@ -141,12 +141,13 @@ router.get('/callback', async (req, res) => {
         username: userInfo.username,
         displayName: userInfo.display_name,
         avatarUrl: userInfo.avatar_url,
-        // A successful login is what the inactive-account purge measures, and
-        // it un-disconnects an account the user (or SoundCloud) had cut loose:
-        // reconnecting must clear the stamp, or the retention job would delete
-        // a user who just came back.
+        // A successful login is what the inactive-account purge measures. It
+        // also un-disconnects an account the user (or SoundCloud) had cut
+        // loose, but not here: `disconnectedAt` is cleared by
+        // `storeLoginTokens`, in one transaction with the new pair, so a
+        // teardown that runs while this login waits its turn cannot leave a
+        // live account stamped for deletion.
         lastLoginAt: new Date(),
-        disconnectedAt: null,
         updatedAt: new Date()
       },
       create: {
@@ -159,9 +160,10 @@ router.get('/callback', async (req, res) => {
       }
     });
 
-    // Store encrypted tokens. One token operation with the forget that follows
-    // it: a held unsaved pair must never overwrite this login's, and a refresh
-    // still saving the previous grant's rotation must not land over it.
+    // Store encrypted tokens and clear the disconnect stamp. One token
+    // operation with the forget that follows it: a held unsaved pair must
+    // never overwrite this login's, and a refresh still saving the previous
+    // grant's rotation must not land over it.
     await storeLoginTokens(user.id, {
       encrypted: encryptedAccessToken,
       refresh: encryptedRefreshToken,

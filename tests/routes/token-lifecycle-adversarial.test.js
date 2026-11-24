@@ -3,6 +3,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { Response } from 'node-fetch';
+import { transactionOver } from '../helpers/fake-transaction.js';
 
 // Second independent pass on fix/token-lifecycle-integrity (C1 held pair, C6
 // growth-job cancel). Each test targets an interleaving the first two passes
@@ -54,6 +55,7 @@ const prismaMock = {
   token: { update: tokenUpdate, updateMany: tokenUpdateMany, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
   growthAction: { create: jest.fn().mockResolvedValue({}) },
 };
+prismaMock.$transaction = transactionOver(() => prismaMock);
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/snapshot-cache.js', () => ({
   dropSnapshots: jest.fn().mockResolvedValue(undefined),

@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
+import { transactionOver } from '../helpers/fake-transaction.js';
 
 process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
 process.env.SESSION_SECRET ||= 's'.repeat(40);
@@ -15,12 +16,12 @@ const dropSnapshots = jest.fn().mockResolvedValue(undefined);
 const signOut = jest.fn().mockResolvedValue(true);
 const forgetRecentRotation = jest.fn();
 
-jest.unstable_mockModule('../../server/lib/prisma.js', () => ({
-  default: {
-    user: { delete: userDelete, update: userUpdate },
-    token: { deleteMany: tokenDeleteMany },
-  },
-}));
+const prismaMock = {
+  user: { delete: userDelete, update: userUpdate },
+  token: { deleteMany: tokenDeleteMany },
+};
+prismaMock.$transaction = jest.fn(transactionOver(() => prismaMock));
+jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: {},
   fetchWithTimeout: jest.fn(async () => ({ ok: false, status: 503 })),
@@ -74,6 +75,7 @@ beforeEach(async () => {
   userDelete.mockClear();
   userUpdate.mockClear();
   tokenDeleteMany.mockClear();
+  prismaMock.$transaction.mockClear();
   dropSnapshots.mockClear();
   signOut.mockClear();
   forgetRecentRotation.mockClear();
@@ -183,6 +185,7 @@ describe('the token lane: a deletion or a disconnect waits for a token operation
     await turns();
     await new Promise((r) => setTimeout(r, 50));
     expect(tokenDeleteMany).not.toHaveBeenCalled();
+    expect(userUpdate).not.toHaveBeenCalled();      // the stamp waits with the delete
 
     await operation.finish();
     expect((await response).status).toBe(200);
@@ -228,7 +231,11 @@ describe('POST /api/auth/disconnect', () => {
       const res = await request(app).post('/api/auth/disconnect');
 
       expect(res.status).toBe(500);
-      expect(userUpdate).not.toHaveBeenCalled();
+      // The stamp and the delete are one transaction, so the database undoes
+      // the stamp. What this mock can show is that they were sent as one.
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+      expect(prismaMock.$transaction.mock.calls[0][0]).toHaveLength(2);
+      expect(dropSnapshots).not.toHaveBeenCalled();
       expect(quiet).toHaveBeenCalled();
     } finally {
       quiet.mockRestore();

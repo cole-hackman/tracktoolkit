@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
+import { transactionOver } from '../helpers/fake-transaction.js';
 
 process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
 process.env.SESSION_SECRET ||= 's'.repeat(40);
@@ -18,9 +19,10 @@ const tokenUpsert = jest.fn().mockResolvedValue({});
 const exchangeCodeForTokens = jest.fn();
 const getMe = jest.fn();
 
-jest.unstable_mockModule('../../server/lib/prisma.js', () => ({
-  default: { user: { upsert: userUpsert }, token: { upsert: tokenUpsert } },
-}));
+const userUpdate = jest.fn().mockResolvedValue({});
+const prismaMock = { user: { upsert: userUpsert, update: userUpdate }, token: { upsert: tokenUpsert } };
+prismaMock.$transaction = jest.fn(transactionOver(() => prismaMock));
+jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: { exchangeCodeForTokens, getMe },
   // routes/api.js imports this alongside soundcloudClient for the oEmbed
@@ -50,6 +52,8 @@ app.use('/api/auth', authRoutes);
 beforeEach(() => {
   userUpsert.mockClear();
   tokenUpsert.mockClear();
+  userUpdate.mockClear();
+  prismaMock.$transaction.mockClear();
   forgetRecentRotation.mockClear();
   exchangeCodeForTokens.mockClear().mockResolvedValue({
     access_token: 'at', refresh_token: 'rt', expires_in: 3600,
@@ -118,20 +122,36 @@ describe('OAuth callback — happy path', () => {
     expect(typeof payload.iat).toBe('number');
   });
 
-  test('stamps lastLoginAt and clears disconnectedAt on both branches of the upsert', async () => {
+  test('stamps lastLoginAt on both branches of the upsert, and leaves disconnectedAt to the token transaction', async () => {
     await request(app)
       .get('/api/auth/callback?code=abc123')
       .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com']);
 
     const { create, update } = userUpsert.mock.calls[0][0];
 
-    // Returning after a disconnect must un-disconnect the account, or the
-    // retention job would delete a user who just logged back in.
     expect(update.lastLoginAt).toBeInstanceOf(Date);
-    expect(update.disconnectedAt).toBeNull();
-
     expect(create.lastLoginAt).toBeInstanceOf(Date);
     expect(create.disconnectedAt).toBeNull();
+    // Not cleared here. The login may now wait for a refresh that tears the
+    // old grant down and stamps the user; a clear made before that wait would
+    // leave the stamp on an account that then gets its new pair.
+    expect(update).not.toHaveProperty('disconnectedAt');
+  });
+
+  test('clears disconnectedAt in one transaction with the new pair, user row first', async () => {
+    await request(app)
+      .get('/api/auth/callback?code=abc123')
+      .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com']);
+
+    // Returning after a disconnect must un-disconnect the account, or the
+    // retention job would delete a user who just logged back in.
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+    expect(userUpdate).toHaveBeenCalledTimes(1);
+    expect(userUpdate).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { disconnectedAt: null } });
+    expect(tokenUpsert).toHaveBeenCalledTimes(1);
+    expect(userUpdate.mock.invocationCallOrder[0]).toBeLessThan(tokenUpsert.mock.invocationCallOrder[0]);
+    const [statements] = prismaMock.$transaction.mock.calls[0];
+    expect(statements).toHaveLength(2);
   });
 });
 

@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
+import { transactionOver } from '../helpers/fake-transaction.js';
 
 process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
 process.env.SESSION_SECRET ||= 's'.repeat(40);
@@ -56,6 +57,7 @@ const prismaMock = {
   token: { deleteMany: tokenDeleteMany },
   growthAction: { create: growthActionCreate },
 };
+prismaMock.$transaction = transactionOver(() => prismaMock);
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: {},

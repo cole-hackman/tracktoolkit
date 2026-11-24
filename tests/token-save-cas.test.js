@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import { Response } from 'node-fetch';
+import { transactionOver } from './helpers/fake-transaction.js';
 
 /**
  * The token row under concurrency, one exact schedule per test.
@@ -87,17 +88,25 @@ const tokenFindUnique = jest.fn(async () => {
   if (beforeRead) await beforeRead();
   return snapshot;
 });
-const tokenDeleteMany = jest.fn(async () => { row = null; return { count: 1 }; });
+const tokenDeleteMany = jest.fn(async (args) => {
+  // A revocation teardown names the row it was judged on.
+  if (!row || (args.where.refresh !== undefined && args.where.refresh !== row.refresh)) return { count: 0 };
+  row = null;
+  return { count: 1 };
+});
 const userUpdate = jest.fn().mockResolvedValue({});
 
-jest.unstable_mockModule('../server/lib/prisma.js', () => ({
-  default: {
-    user: { update: userUpdate },
-    token: {
-      update: tokenUpdate, updateMany: tokenUpdateMany, upsert: tokenUpsert, findUnique: tokenFindUnique, deleteMany: tokenDeleteMany,
-    },
+// The stamp is not modelled here: this file is about the token row. The
+// stamp and the transactions that keep it in step with the row are in
+// tests/routes/login-teardown-races.test.js and the random schedules.
+const prismaMock = {
+  user: { update: userUpdate },
+  token: {
+    update: tokenUpdate, updateMany: tokenUpdateMany, upsert: tokenUpsert, findUnique: tokenFindUnique, deleteMany: tokenDeleteMany,
   },
-}));
+};
+prismaMock.$transaction = transactionOver(() => prismaMock);
+jest.unstable_mockModule('../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../server/lib/snapshot-cache.js', () => ({
   dropSnapshots: jest.fn().mockResolvedValue(undefined),
   readSnapshot: jest.fn(),
@@ -209,7 +218,9 @@ async function holdAPair() {
   expect(stored()).toBe('good-refresh');
 }
 
-const tornDown = () => tokenDeleteMany.mock.calls.length > 0 || userUpdate.mock.calls.length > 0;
+// A login also writes the user row, to clear the stamp; a teardown sets it.
+const tornDown = () => tokenDeleteMany.mock.calls.length > 0
+  || userUpdate.mock.calls.some(([args]) => args.data.disconnectedAt !== null);
 
 beforeEach(() => {
   setRow('stale-access', 'good-refresh', -60_000);

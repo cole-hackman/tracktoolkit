@@ -34,8 +34,15 @@ import { cancelEngagementJob } from './growth-engine.js';
  * @param {string} [options.accessToken] present only when the token is still
  *   believed live; omitted on the revocation path
  * @param {string} [options.reason]      'user' | 'revoked' — logged, not stored
+ * @param {string} [options.onlyIfStoredRefresh] the stored `refresh` ciphertext
+ *   the caller judged revoked. The teardown then applies only to that row: a
+ *   row that has changed since (a login stored a new pair), or is gone, is
+ *   left alone and the user is not stamped. Omitted when the user asked to disconnect, which
+ *   applies to whatever is stored.
+ * @returns {Promise<boolean>} false when `onlyIfStoredRefresh` no longer
+ *   matched and nothing was torn down
  */
-export async function disconnectUser(userId, { accessToken, reason } = {}) {
+export async function disconnectUser(userId, { accessToken, reason, onlyIfStoredRefresh } = {}) {
   if (!userId) throw new Error('disconnectUser requires a userId');
 
   // A running growth engagement job holds the decrypted pair in its closure
@@ -49,16 +56,14 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
   // the token is still readable from the caller when we use it.
   if (accessToken) await signOut(accessToken);
 
-  // The delete and the forgetting that goes with it are one token operation
-  // (token-lane.js): a refresh that is saving a rotated pair finishes first,
-  // and none starts between the row going and the memos being dropped. When
-  // this runs as part of a refresh that found the grant revoked, it is
-  // already inside that operation and runs inline.
-  await runInTokenLane(userId, async () => {
-    // deleteMany, not delete: the token row may already be gone (a second
-    // disconnect, or a revocation racing a manual one) and that is not an error.
+  // The delete, the stamp and the forgetting that goes with them are one token
+  // operation (token-lane.js): a refresh that is saving a rotated pair
+  // finishes first, and none starts between the row going and the memos being
+  // dropped. When this runs as part of a refresh that found the grant revoked,
+  // it is already inside that operation and runs inline.
+  const tornDown = await runInTokenLane(userId, async () => {
     try {
-      await prisma.token.deleteMany({ where: { userId } });
+      return await stampAndDeleteTokens(userId, onlyIfStoredRefresh);
     } finally {
       // The auth memo holds DECRYPTED tokens for 30s — the landmine documented
       // in STATE.md. This runs immediately after the delete, in a finally, so no
@@ -73,10 +78,13 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
     }
   }, { maxWaitMs: tokenLaneMaxWaitMs() });
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { disconnectedAt: new Date() },
-  });
+  if (!tornDown) {
+    // The row judged revoked is not there any more: a login replaced it, or a
+    // disconnect already removed it. Nothing was deleted and nobody was
+    // stamped here, so nothing else is torn down either.
+    logger.info('[account] disconnect skipped: the stored pair changed', { reason });
+    return false;
+  }
 
   // Their library payloads are derived from the grant we just gave back, so
   // nothing about them should outlive it in memory or in the durable tier.
@@ -87,11 +95,66 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
   // No identifiers: the reason is the only thing worth correlating, and
   // per-account logging is what the account-deletion path deliberately avoids.
   logger.info('[account] disconnected', { reason });
+  return true;
+}
+
+/** Thrown inside the revocation transaction to undo its stamp. Never leaves this module. */
+class TeardownSuperseded extends Error {}
+
+/**
+ * Stamp `disconnectedAt` and delete the user's token row, as ONE transaction.
+ *
+ * "Has a token row" and "is stamped disconnected" must never both be true:
+ * retention deletes a stamped user after six days, tokens or not. Written as
+ * two separate statements they could be split by a login, or by one of them
+ * failing, so they commit together or not at all, and a login does the same
+ * in `storeLoginTokens`.
+ *
+ * **The user row is written first, in every one of these transactions.** That
+ * is what makes Postgres queue them, lane or no lane: the second one waits
+ * for the first one's lock on the user row and then sees everything it did.
+ * Token row first does not work. A login inserting a row is invisible to a
+ * concurrent delete (nothing to lock yet), and a "stamp unless a token row
+ * exists" subquery is not re-read after a lock wait, so both orders left a
+ * row under a stamp on a real Postgres (113 of 1500 concurrent rounds; 0 of
+ * 1500 this way).
+ *
+ * With `onlyIfStoredRefresh` the delete applies to that row only, and a miss
+ * undoes the stamp. So a revocation judged on a pair that a login has since
+ * replaced deletes nothing and stamps nobody, and one that finds no row at
+ * all leaves the stamp whoever deleted the row put there.
+ *
+ * @returns {Promise<boolean>} false when nothing was torn down
+ */
+async function stampAndDeleteTokens(userId, onlyIfStoredRefresh) {
+  const stamp = { where: { id: userId }, data: { disconnectedAt: new Date() } };
+  if (onlyIfStoredRefresh === undefined) {
+    // deleteMany, not delete: the token row may already be gone (a second
+    // disconnect, or a revocation racing a manual one) and that is not an
+    // error. `update` throws when the user is gone, which is.
+    await prisma.$transaction([
+      prisma.user.update(stamp),
+      prisma.token.deleteMany({ where: { userId } }),
+    ]);
+    return true;
+  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update(stamp);
+      const { count } = await tx.token.deleteMany({ where: { userId, refresh: onlyIfStoredRefresh } });
+      if (count === 0) throw new TeardownSuperseded();
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TeardownSuperseded) return false;
+    throw error;
+  }
 }
 
 /**
- * Store the pair a login just obtained, and forget what this process
- * remembered about the pair before it.
+ * Store the pair a login just obtained and clear `disconnectedAt`, as ONE
+ * transaction, and forget what this process remembered about the pair before
+ * it.
  *
  * One token operation (token-lane.js), like a refresh: a refresh that is
  * still saving the previous grant's rotation finishes first, so its save
@@ -99,17 +162,31 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
  * and the memos being dropped. The memos matter because a held, unsaved pair
  * from before the login must never be written over the login's.
  *
+ * The stamp is cleared here and nowhere else. The callback used to clear it
+ * in its `user.upsert`, before waiting for the lane: a refresh the login then
+ * waited for could find the old grant revoked, tear down and stamp, and the
+ * login stored its pair under that stamp, which retention reads as "delete
+ * in six days". See `stampAndDeleteTokens` for why it is a transaction and
+ * why the user row comes first.
+ *
  * @param {string} userId  internal User.id
  * @param {{ encrypted: string, refresh: string, expiresAt: Date }} pair  already encrypted
  */
 export async function storeLoginTokens(userId, { encrypted, refresh, expiresAt }) {
   if (!userId) throw new Error('storeLoginTokens requires a userId');
   await runInTokenLane(userId, async () => {
-    await prisma.token.upsert({
-      where: { userId },
-      update: { encrypted, refresh, expiresAt, updatedAt: new Date() },
-      create: { userId, encrypted, refresh, expiresAt },
-    });
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { disconnectedAt: null } }),
+      prisma.token.upsert({
+        where: { userId },
+        update: { encrypted, refresh, expiresAt, updatedAt: new Date() },
+        create: { userId, encrypted, refresh, expiresAt },
+      }),
+    ]);
+    // Only once the pair is stored. A login that failed must not cost the
+    // user a rotated pair this process is still holding for the row as it
+    // is; and if the transaction did commit behind a reported failure, a
+    // resume of that held pair finds the row moved on and drops it.
     forgetRecentRotation(userId);
   }, { maxWaitMs: tokenLaneMaxWaitMs() });
 }

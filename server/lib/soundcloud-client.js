@@ -944,7 +944,7 @@ class SoundCloudClient {
       // SoundCloud invalidated it. The stored pair is dead weight and every
       // later request would 401 against it, so tear the connection down now.
       // No signOut: there is nothing left to sign out of.
-      await this._disconnectRevoked(userId);
+      await this._disconnectRevoked(userId, stored);
       return null;
     }
 
@@ -987,7 +987,7 @@ class SoundCloudClient {
       if (heldForStored.tokens.refresh_token !== presentedRefreshToken) {
         return heldTokensNow(heldForStored);
       }
-      await this._disconnectRevoked(userId);
+      await this._disconnectRevoked(userId, stored);
       return null;
     }
 
@@ -995,7 +995,7 @@ class SoundCloudClient {
     try {
       refreshed = await this.refreshTokens(stored.refresh);
     } catch (retryError) {
-      if (retryError?.invalidGrant) await this._disconnectRevoked(userId);
+      if (retryError?.invalidGrant) await this._disconnectRevoked(userId, stored);
       return null;
     }
     await this._persistRefreshedTokens(userId, refreshed, [presentedRefreshToken, stored.refresh], {
@@ -1004,13 +1004,19 @@ class SoundCloudClient {
     return refreshed;
   }
 
-  /** Tear the connection down after a confirmed revocation. Never throws. */
-  async _disconnectRevoked(userId) {
+  /**
+   * Tear the connection down after a confirmed revocation. Never throws.
+   *
+   * `stored` is the row the revocation was judged on. The teardown applies to
+   * that row only: by the time it runs, a login that did not wait for this
+   * refresh may have stored a new pair, and that one is not ours to delete.
+   */
+  async _disconnectRevoked(userId, stored) {
     try {
       // Dynamic import: account-lifecycle imports signOut from this module, so
       // a static import here would close the cycle at module-evaluation time.
       const { disconnectUser } = await import('./account-lifecycle.js');
-      await disconnectUser(userId, { reason: 'revoked' });
+      await disconnectUser(userId, { reason: 'revoked', onlyIfStoredRefresh: stored.refreshCiphertext });
     } catch (disconnectError) {
       logger.error('[account] disconnect after revocation failed:', disconnectError);
     }
