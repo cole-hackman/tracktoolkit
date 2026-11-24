@@ -672,33 +672,65 @@ correctness mechanism, the other two cover the cases it cannot see:
   replaced. The entry is dropped when its pair is saved and by
   `forgetRecentRotation`, so disconnect, deletion and a login clear it with
   the memo.
-- **One token operation per user at a time** (`server/lib/token-lane.js`).
-  A refresh is one operation from its first decision to its last piece of
-  bookkeeping, a resume included. So are the login callback's upsert
-  (`storeLoginTokens` in `account-lifecycle.js`), a disconnect's token delete
-  and the account deletion, each together with the `forgetRecentRotation`
-  that follows it. The next operation for that user starts when the one
-  before has settled. This is what the earlier guards could not do one case
-  at a time: a resume used to run beside exchanges, and with its save stalled
-  in the pool another request could exchange the held token, after which the
-  stalled save landed the older pair, or dropped or replaced the newer held
-  one, and the user was torn down an hour later. Details that matter:
-  - A caller presenting the **same** refresh token as the running refresh
-    shares its promise; one presenting another token waits and then decides
-    for itself. Callers of an exchange always waited on it; now callers of a
-    resume do too.
+- **One token operation per user at a time, in arrival order**
+  (`server/lib/token-lane.js`). A refresh is one operation from its first
+  decision to its last piece of bookkeeping, a resume included. So are the
+  login's token transaction (`storeLoginTokens` in `account-lifecycle.js`), a
+  disconnect's and the account deletion, each together with the
+  `forgetRecentRotation` that goes with it. An operation starts when every
+  operation that arrived before it has settled. This is what the earlier
+  guards could not do one case at a time: a resume used to run beside
+  exchanges, and with its save stalled in the pool another request could
+  exchange the held token, after which the stalled save landed the older
+  pair, or dropped or replaced the newer held one, and the user was torn down
+  an hour later. Details that matter:
+  - A caller presenting the **same** refresh token as a refresh that is
+    queued or running shares its promise; one presenting another token waits
+    and then decides for itself.
   - A login, a disconnect and a deletion wait at most
-    `TOKEN_LANE_MAX_WAIT_MS` (15 s) and then go ahead without the lane, so a
-    refresh stuck on a dead connection cannot keep someone from logging back
-    in or leaving. A refresh waits without a bound.
-  - A call made from inside the user's own operation runs inline (an
-    `AsyncLocalStorage` marks it): a revocation found during a refresh tears
+    `TOKEN_LANE_MAX_WAIT_MS` (15 s) and then go ahead beside what is still
+    running, so a refresh stuck on a dead connection cannot keep someone from
+    logging back in or leaving. They keep their place: what arrives later
+    waits for them and for what they gave up on. A refresh waits without a
+    bound.
+  - A call made from inside the user's own operation, while it is still
+    running, runs inline (an `AsyncLocalStorage` marker that is switched off
+    when the operation settles): a revocation found during a refresh tears
     the connection down as part of that refresh.
-  - Anything new that writes `tokens` or calls `forgetRecentRotation` has to
-    go through `runInTokenLane`, or it is back in the position described
-    next.
-- **Behind the lane, a second line for a writer that did not wait.** It is
-  not a guarantee and it has a known hole (open item 2):
+  - **What it costs.** Requests for one user that need a refresh with
+    different tokens used to exchange side by side and now take turns. A
+    login, a disconnect or a deletion that arrives during a refresh waits for
+    it: normally one exchange and one save, at worst 15 s.
+  - Anything new that writes `tokens` or `users.disconnectedAt`, or calls
+    `forgetRecentRotation`, has to go through `runInTokenLane`, or it is back
+    in the position described below.
+- **"Has a token row" and "is stamped disconnected" change together.**
+  Retention deletes a stamped user after six days, tokens or not, so a row
+  under a stamp is a live account scheduled for deletion. Three transactions,
+  in `account-lifecycle.js`:
+  - login (`storeLoginTokens`): clear the stamp, upsert the pair;
+  - disconnect: set the stamp, delete the row;
+  - revocation teardown: set the stamp, delete the row **only if it still
+    holds the refresh token the revocation was judged on**
+    (`onlyIfStoredRefresh`), and undo the stamp when it does not. A login
+    that stored a new pair meanwhile is left alone; a row already gone keeps
+    whatever stamp it has.
+
+  The callback's `user.upsert` no longer clears `disconnectedAt`. It runs
+  before the login takes its turn, and a refresh the login then waited for
+  could find the old grant revoked, tear down and stamp, after which the
+  login stored its pair under that stamp. **The user row is written first in
+  all three**, which is what makes Postgres queue them whether or not they
+  went through the lane. Token row first does not: a login's insert is
+  invisible to a concurrent delete, and a "stamp unless a token row exists"
+  subquery is not re-read after a lock wait. On a real Postgres 17 that left
+  a row under a stamp in 113 of 1500 concurrent rounds, and user row first in
+  0 of 1500. `tests/routes/login-teardown-races.test.js` pins the schedules
+  through the real routes; the fake database it uses
+  (`tests/helpers/fake-token-db.js`) makes a transaction atomic by
+  construction, so only a real Postgres can show a wrong statement order.
+- **Behind the lane, a second line for a token write that did not wait.** It
+  is not a guarantee and it has a known hole (open item 2):
   - A save or a resume takes a watch (`persistWatches`) when it begins, and
     `forgetRecentRotation` bumps it. After a forget the next write reads the
     row and then writes with
@@ -715,14 +747,19 @@ correctness mechanism, the other two cover the cases it cannot see:
     returned, even when the write had landed and only its acknowledgement
     came late.
   - Held pairs carry the `sequence` of their exchange. An older pair never
-    replaces a newer held one, a save drops the held pair only if it is the
-    one saved or older, and a resume that finds the row moved on forgets its
-    own pair and what the rotation memo says about it, nothing newer.
+    replaces a newer held one, and every ending of a save or a resume
+    (saved, superseded, row gone) drops the held pair only if it is that
+    pair or an older one. A resume that finds the row moved on also drops
+    the rotation memo's entry when it is the one for its own pair.
+  - A login forgets the held pair and the rotation memo only once its
+    transaction has succeeded, and drops the 30 s auth memo either way.
   `tests/token-lane.test.js` covers the lane, `tests/token-save-cas.test.js`
-  one schedule per test (the lane, the second line with the lane taken out,
-  and writers that did not wait), and
-  `tests/token-lifecycle-schedules.test.js` seeded random schedules in both
-  modes (`TOKEN_SCHEDULE_SEEDS=2000` for more).
+  one schedule per test for the token row, and
+  `tests/token-lifecycle-schedules.test.js` seeded random schedules with
+  revocations, logins that end older grants, statement failures and the
+  stamp, three ways: as the server is, with logins and disconnects not
+  waiting, and with resumes beside everything else as well
+  (`TOKEN_SCHEDULE_SEEDS=2000` for more).
 
 What is still open here, in order of how much it matters:
 
@@ -741,29 +778,49 @@ What is still open here, in order of how much it matters:
    only: retry held saves from an unref'd timer and on SIGTERM, so a pair
    stays memory-only for seconds after the database recovers rather than
    until the user's next request.
-2. **A row written without the lane, during an exchange, is written over.**
-   A save that has seen no forget issues the ordinary unconditional update,
-   and the watch starts at the save, not at the exchange. In this process
-   that takes a login that gave up its 15 s wait, or new code that skips the
-   lane (`test.failing` in `tests/token-save-cas.test.js`). Whether it hurts
-   depends on whether SoundCloud invalidates the older grant when a user logs
-   in again, which is not known. Closing it means reading and comparing the
-   row before every save or, better, before every exchange (proposal (a)
+2. **A save that has seen no forget is an unconditional update**, and the
+   watch starts at the save, not at the exchange. Two ways to reach it, both
+   pinned as `test.failing`:
+   - a row written without the lane while an exchange is outstanding: a
+     login that gave up its 15 s wait, or new code that skips the lane
+     (`tests/token-save-cas.test.js`);
+   - a request still holding an older pair, queued behind a login, when the
+     older grant is still valid at SoundCloud: its exchange succeeds and its
+     save lands over the login's pair
+     (`tests/routes/login-teardown-races.test.js`). This one needs no stall,
+     and `main` does the same.
+
+   In both the row ends holding a working pair of the same user's older
+   grant; nobody is torn down or stamped. It cannot happen at all if
+   SoundCloud ends the older grant when a user signs in again, which is not
+   known. Closing it means reading the row before every exchange and
+   refusing to spend a token that is not the stored one (proposal (a) then
    gives the save its expected ciphertext for free). Not done because it
-   puts a read and a new refusal on the path every refresh takes.
+   puts a read and a new decision on the path every refresh takes.
 3. **A forget that arrives late is believed.** The second line treats every
    forget as "this pair is no longer the user's". If something forgets
    without the lane after the row it wrote is already in use (a login whose
    acknowledgement is slow), a save in flight for the *new* row sees that
    forget, and if all its attempts then fail the pair is not held. The lane
-   prevents the ordering; the random schedules with the lane taken out did
-   not produce it in 15,000 runs with the watch starting at the save, and
-   did when the watch was moved to the start of the exchange, which is why
-   it starts where it does.
+   prevents the ordering. The random schedules with the lane bypassed do not
+   produce it with the watch starting at the save, and did when the watch
+   was moved to the start of the exchange, which is why it starts where it
+   does.
 4. **A token operation that never settles blocks that user's refreshes**
    until the process restarts. That was already true of callers sharing an
    exchange; it is now also true behind a resume. Logins, disconnects and
    deletions are not blocked for more than 15 s.
+5. **A user's own disconnect that lost its place applies to whatever is
+   stored when it lands.** If it gave up its wait, or its transaction was
+   slow, and the same person signed in again meanwhile, the disconnect
+   deletes the new pair and stamps. The state is consistent and they sign in
+   once more. Only the revocation teardown is tied to a row; a disconnect
+   the person asked for has no row to be tied to, because any refresh in
+   between changes the ciphertext.
+6. **Retention trusts the stamp.** A backstop would be for the six-day sweep
+   to skip a stamped user that still has a `Token` row, and log it. Proposed,
+   not built: it changes the compliance sweep, and with the transactions
+   above there is no known way left to reach that state.
 
 **Every SoundCloud call must run inside a token context**, or the same teardown
 arrives by a different door. `authenticateUser` opens one with
