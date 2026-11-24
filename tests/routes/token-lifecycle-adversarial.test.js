@@ -211,6 +211,30 @@ describe('held pair vs a teardown or login inside the save-retry loop', () => {
     expect(sc.presented).toEqual(['good-refresh', 'good-refresh']);
   });
 
+  // The same disconnect, looked at only after the pair's access token has
+  // expired. A held pair that old is not served but EXCHANGED, so one left
+  // held would send the disconnected user's live refresh token upstream.
+  test('nor is one left to be exchanged once its access token has expired', async () => {
+    const sc = rotatingSoundCloud();
+    let calls = 0;
+    tokenUpdate.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 4) {
+        await disconnectUser('user-1', { reason: 'user' });
+        throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+      }
+      throw poolTimeout();
+    });
+    await request(app).get('/probe').set('Cookie', sessionCookie());
+    expect(storedTokenRow).toBeNull();
+
+    advanceClock(2 * 3600_000);
+    await runWithTokenContext({ userId: 'user-1' },
+      () => soundcloudClient.refreshTokensAndPersist('good-refresh')).catch(() => null);
+
+    expect(sc.presented).toEqual(['good-refresh', 'good-refresh']);
+  });
+
   // Regression guard, now passing. Before the fix: the retry loop writes without the
   // compare-before-write that _resumeUnsavedRotation has. A login that lands
   // between attempt 1 and attempt 2 is overwritten by the older pair. The same
