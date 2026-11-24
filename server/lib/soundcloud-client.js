@@ -811,10 +811,18 @@ class SoundCloudClient {
 
   async _resumeUnsavedRotationNow(userId, held, watch) {
     const tokens = heldTokensNow(held);
-    const stored = await this._readStoredTokens(userId);
-    // Unreadable or missing row: no evidence either way, so do not write. The
-    // pair is still live upstream; serve it and leave it held.
-    if (!stored) return tokens;
+    const stored = await this._readStoredTokens(userId, { distinguishUnreadable: true });
+    // Unreadable: no evidence either way, so do not write. The pair is still
+    // live upstream; serve it and leave it held.
+    if (stored === STORED_UNREADABLE) return tokens;
+    // No row: only a disconnect, a deletion or retention removes one, so the
+    // pair is nobody's any more. A save that fails for another reason on a
+    // row that has just gone can leave one held (a pool timeout where the
+    // update would have said P2025). Same ending as finding it moved on.
+    if (!stored) {
+      forgetSupersededRotation(userId, held);
+      return null;
+    }
     if (stored.refresh === held.tokens.refresh_token) {
       // Already saved (an earlier attempt landed although it reported failure).
       dropUnsavedRotationAfterSave(userId, held.sequence);
@@ -841,8 +849,10 @@ class SoundCloudClient {
         return null;
       }
       // P2025: the row went while we held its replacement. Nothing to serve.
+      // Dropped by sequence, like every other ending: by the time this is
+      // heard, a login may have come and gone and hold a newer pair.
       if (error?.code === 'P2025') {
-        unsavedRotations.delete(userId);
+        dropUnsavedRotationAfterSave(userId, held.sequence);
         throw error;
       }
       // Already logged and still held by _persistRefreshedTokens.

@@ -522,6 +522,27 @@ describe('disconnect and saves', () => {
     expect(await jobWith('stale', 'T0')).toBe('refused');
   });
 
+  test('a job behind a disconnect whose save fails on the row that has gone: its pair is not kept for a disconnected user', async () => {
+    sc.valid.add('X0');
+    const refresh = await refreshInFlight();
+    const leaving = disconnect();
+    await wait(60);
+    // The job's save meets a pool timeout where the update would have said
+    // "no such row", on every attempt.
+    hook = async (kind) => {
+      if (kind === 'token.update' && state.row === null) throw Object.assign(new Error('pool'), { code: 'P2024' });
+    };
+    const job = jobWith('stale', 'X0');
+    refresh.release();
+    await Promise.allSettled([refresh.request, leaving, job]);
+    hook = null;
+    expect(account()).toEqual({ stored: null, stamped: true });
+
+    sc.presented.length = 0;
+    expect(await jobWith('stale', 'X0')).toBe('refused');
+    expect(sc.presented).toEqual(['X0']);      // settled upstream, not served from memory
+  }, 20_000);
+
   test('ten requests at one expiry: one exchange, one save', async () => {
     const responses = await Promise.all(Array.from({ length: 10 }, probe));
 

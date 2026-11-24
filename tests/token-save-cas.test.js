@@ -705,6 +705,35 @@ describe('2. operations that overlap anyway: held pairs are ordered by exchange'
     expect(tornDown()).toBe(false);
   });
 
+  test('a resume that finds the row gone, heard late, does not drop a later login\'s held pair', async () => {
+    const sc = soundCloud();
+    await holdAPair();
+    advanceClock(61_000);
+    clearAuthCache();
+    const lateAnswer = deferred();
+    let reads = 0;
+    beforeWrite = async () => { row = null; forgetRecentRotation(USER); };      // a disconnect that did not wait
+    beforeRead = async () => { reads += 1; if (reads === 2) await lateAnswer.promise; };   // the re-read after the missed swap
+    const a = callAs('stale-access', 'good-refresh');
+    await settle();
+    expect(reads).toBe(2);
+    beforeRead = null;
+    beforeWrite = null;
+
+    login(1);                                               // signed in again
+    sc.expired.add('login-access-1');
+    beforeWrite = async () => { throw poolTimeout(); };
+    await callAs('login-access-1', 'login-refresh-1').catch(() => {});          // its rotation is held
+    beforeWrite = null;
+
+    lateAnswer.resolve();                                   // the old resume now hears "gone"
+    await a.catch(() => {});
+    await settle();
+
+    expect(await laterRequest(sc)).toBe('ok');
+    expect(tornDown()).toBe(false);
+  });
+
   test('across a login: a late acknowledgement of a resume save does not drop the new login\'s held pair', async () => {
     const sc = soundCloud();
     await holdAPair();
@@ -787,6 +816,39 @@ describe('3a. a login or a disconnect that did not wait, during a resume', () =>
     expect(row).toBeNull();
     expect(writes).toEqual([]);
     expect(await soundcloudClient._resolveInvalidGrant('good-refresh', USER)).toBeNull();
+  });
+
+  test('the row is unreadable and nothing else happened: the held pair is served and stays held', async () => {
+    const sc = soundCloud();
+    await holdAPair();
+    advanceClock(61_000);
+    clearAuthCache();
+    const used = recordAccessTokens();
+    parkRead = async () => { parkRead = null; throw poolTimeout(); };
+
+    await callAs('stale-access', 'good-refresh');
+
+    expect(used.at(-1)).toBe('access-1');
+    expect(sc.presented).toEqual(['good-refresh']);     // nothing more sent upstream
+    await callAs('stale-access', 'good-refresh');       // and the next request saves it
+    expect(stored()).toBe('refresh-1');
+  });
+
+  test('the row is gone and nobody said so: the held pair is dropped, not served', async () => {
+    const sc = soundCloud();
+    await holdAPair();
+    advanceClock(61_000);
+    clearAuthCache();
+    const used = recordAccessTokens();
+    row = null;                                          // a retention sweep: no forget
+
+    await expect(callAs('stale-access', 'good-refresh')).rejects.toThrow();
+
+    expect(used).not.toContain('access-1');
+    expect(sc.presented).toEqual(['good-refresh', 'good-refresh']);   // the presented token, settled upstream
+    await expect(callAs('stale-access', 'good-refresh')).rejects.toThrow();
+    expect(used).not.toContain('access-1');
+    expect(tokenDeleteMany).not.toHaveBeenCalled();     // no row, so nothing judged revoked
   });
 
   test('a login row found by the resume inside the memo window: the old pair is not served', async () => {
