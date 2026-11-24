@@ -160,7 +160,8 @@ async function stampAndDeleteTokens(userId, onlyIfStoredRefresh) {
  * still saving the previous grant's rotation finishes first, so its save
  * cannot land over this pair, and nothing can start between the row changing
  * and the memos being dropped. The memos matter because a held, unsaved pair
- * from before the login must never be written over the login's.
+ * from before the login must never be written over the login's, and the auth
+ * memo because it would go on handing out the pair this login replaced.
  *
  * The stamp is cleared here and nowhere else. The callback used to clear it
  * in its `user.upsert`, before waiting for the lane: a refresh the login then
@@ -175,18 +176,23 @@ async function stampAndDeleteTokens(userId, onlyIfStoredRefresh) {
 export async function storeLoginTokens(userId, { encrypted, refresh, expiresAt }) {
   if (!userId) throw new Error('storeLoginTokens requires a userId');
   await runInTokenLane(userId, async () => {
-    await prisma.$transaction([
-      prisma.user.update({ where: { id: userId }, data: { disconnectedAt: null } }),
-      prisma.token.upsert({
-        where: { userId },
-        update: { encrypted, refresh, expiresAt, updatedAt: new Date() },
-        create: { userId, encrypted, refresh, expiresAt },
-      }),
-    ]);
-    // Only once the pair is stored. A login that failed must not cost the
-    // user a rotated pair this process is still holding for the row as it
-    // is; and if the transaction did commit behind a reported failure, a
-    // resume of that held pair finds the row moved on and drops it.
-    forgetRecentRotation(userId);
+    try {
+      await prisma.$transaction([
+        prisma.user.update({ where: { id: userId }, data: { disconnectedAt: null } }),
+        prisma.token.upsert({
+          where: { userId },
+          update: { encrypted, refresh, expiresAt, updatedAt: new Date() },
+          create: { userId, encrypted, refresh, expiresAt },
+        }),
+      ]);
+      // Only once the pair is stored. A login that failed must not cost the
+      // user a rotated pair this process is still holding for the row as it
+      // is; and if the transaction did commit behind a reported failure, a
+      // resume of that held pair finds the row moved on and drops it.
+      forgetRecentRotation(userId);
+    } finally {
+      // Harmless either way: a miss costs one lookup.
+      invalidateCachedAuth(userId);
+    }
   }, { maxWaitMs: tokenLaneMaxWaitMs() });
 }

@@ -411,6 +411,18 @@ describe('after a login, nothing from the pair before it is used or written', ()
     expect(stored()).toBe('L-refresh');
   });
 
+  test('the 30 s auth memo is dropped by the login, so the next request starts from the login\'s pair', async () => {
+    sc.refused.clear();
+    await probe();                       // fills the memo with the old pair
+    sc.refused.add('stale');
+
+    await login();
+    const response = await probe();
+
+    expect(response.status).toBe(200);
+    expect(sc.presented).toEqual([]);    // no refresh of the old pair was attempted
+    expect(stored()).toBe('L-refresh');
+  });
 });
 
 describe('the wait for the lane is bounded for a login, a disconnect and a deletion', () => {
