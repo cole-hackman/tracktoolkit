@@ -1,9 +1,10 @@
-import { runInTokenLane, clearTokenLanes } from '../server/lib/token-lane.js';
+import { runInTokenLane, clearTokenLanes, tokenLaneMaxWaitMs } from '../server/lib/token-lane.js';
 
 /**
- * The lane on its own: one operation per user at a time, sharing by key, a
- * bounded wait for callers that must not be held up for ever, and inline
- * execution for a call made from inside the user's own operation.
+ * The lane on its own: one operation per user at a time in arrival order,
+ * sharing by key, a bounded wait for callers that must not be held up for
+ * ever, and inline execution for a call made from inside the user's own
+ * operation while that operation is still running.
  */
 
 function deferred() {
@@ -135,6 +136,114 @@ test('a bounded wait that is long enough waits', async () => {
   gate.resolve();
   await Promise.all([first, second]);
   expect(order).toEqual(['first', 'second']);
+});
+
+test('a bounded waiter keeps its place: an operation that arrived later does not overtake it', async () => {
+  const gate = deferred();
+  const order = [];
+  const first = runInTokenLane('u1', () => gate.promise);
+  const login = runInTokenLane('u1', async () => { order.push('login'); }, { maxWaitMs: 5_000 });
+  const refresh = runInTokenLane('u1', async () => { order.push('refresh'); }, { shareKey: 'token-x' });
+  await tick();
+  gate.resolve();
+  await Promise.all([first, login, refresh]);
+  expect(order).toEqual(['login', 'refresh']);
+});
+
+test('an operation behind a bounded waiter that gave up waits for it, and for what it gave up on', async () => {
+  const gate = deferred();
+  const slow = deferred();
+  const order = [];
+  const stuck = runInTokenLane('u1', async () => { await gate.promise; order.push('stuck one finished'); });
+  const impatient = runInTokenLane('u1', async () => { order.push('impatient started'); await slow.promise; order.push('impatient finished'); }, { maxWaitMs: 20 });
+  const later = runInTokenLane('u1', async () => { order.push('later ran'); });
+  await new Promise((r) => setTimeout(r, 60));
+  expect(order).toEqual(['impatient started']);
+
+  slow.resolve();
+  await impatient;
+  await tick();
+  expect(order).toEqual(['impatient started', 'impatient finished']);   // still behind the stuck one
+
+  gate.resolve();
+  await Promise.all([stuck, later]);
+  expect(order).toEqual(['impatient started', 'impatient finished', 'stuck one finished', 'later ran']);
+});
+
+test('a share key matches an operation that is still queued, not only the one running', async () => {
+  const gate = deferred();
+  let runs = 0;
+  const first = runInTokenLane('u1', () => gate.promise);
+  const queued = runInTokenLane('u1', async () => { runs += 1; return 'answer'; }, { shareKey: 'token-x' });
+  const sharer = runInTokenLane('u1', async () => { runs += 1; return 'never runs'; }, { shareKey: 'token-x' });
+  gate.resolve();
+  await first;
+  expect(await Promise.all([queued, sharer])).toEqual(['answer', 'answer']);
+  expect(runs).toBe(1);
+});
+
+test('once an operation has settled, a continuation it left behind queues like anybody else', async () => {
+  const gate = deferred();
+  const order = [];
+  let leaked;
+  await runInTokenLane('u1', async () => {
+    // Fire and forget: still carries this operation's context when it runs.
+    leaked = new Promise((r) => setTimeout(r, 20)).then(() => runInTokenLane('u1', async () => { order.push('leaked'); }));
+  });
+  const next = runInTokenLane('u1', async () => { order.push('next started'); await gate.promise; order.push('next finished'); });
+  await new Promise((r) => setTimeout(r, 60));
+  expect(order).toEqual(['next started']);
+
+  gate.resolve();
+  await Promise.all([next, leaked]);
+  expect(order).toEqual(['next started', 'next finished', 'leaked']);
+});
+
+test('after the lanes are cleared, an old operation settling does not open the new lane to others', async () => {
+  const oldGate = deferred();
+  const newGate = deferred();
+  const order = [];
+  const old = runInTokenLane('u1', () => oldGate.promise);
+  clearTokenLanes();
+  const current = runInTokenLane('u1', async () => { await newGate.promise; order.push('current finished'); });
+  await tick();
+  oldGate.resolve();
+  await old;
+  await tick();
+
+  const next = runInTokenLane('u1', async () => { order.push('next ran'); });
+  await tick();
+  expect(order).toEqual([]);
+  newGate.resolve();
+  await Promise.all([current, next]);
+  expect(order).toEqual(['current finished', 'next ran']);
+});
+
+test('a synchronous throw rejects its own caller and frees the lane', async () => {
+  await expect(runInTokenLane('u1', () => { throw new Error('boom'); })).rejects.toThrow('boom');
+  expect(await runInTokenLane('u1', async () => 'next')).toBe('next');
+});
+
+describe('tokenLaneMaxWaitMs', () => {
+  const original = process.env.TOKEN_LANE_MAX_WAIT_MS;
+  afterEach(() => {
+    if (original === undefined) delete process.env.TOKEN_LANE_MAX_WAIT_MS;
+    else process.env.TOKEN_LANE_MAX_WAIT_MS = original;
+  });
+
+  test.each([
+    [undefined, 15_000],
+    ['', 15_000],
+    ['0', 0],
+    ['300', 300],
+    ['-1', 15_000],
+    ['soon', 15_000],
+    ['Infinity', 15_000],
+  ])('TOKEN_LANE_MAX_WAIT_MS=%s is %i ms', (value, expected) => {
+    if (value === undefined) delete process.env.TOKEN_LANE_MAX_WAIT_MS;
+    else process.env.TOKEN_LANE_MAX_WAIT_MS = value;
+    expect(tokenLaneMaxWaitMs()).toBe(expected);
+  });
 });
 
 test('no user id: the work just runs', async () => {

@@ -7,8 +7,8 @@
  * callback's upsert, a disconnect's delete, an account deletion. Two of those
  * running side by side for one user is how an older pair got written, held or
  * served over a newer one, and how a save could land over a login that had
- * just completed. So each of them runs here, and the next one for that user
- * starts only when the one before has settled.
+ * just completed. So each of them runs here, in the order they arrived, and
+ * the next one for that user starts only when the ones before have settled.
  *
  * Per-process, like the resolve cache and the growth job registry: it orders
  * this process only, which is one of the reasons the app is pinned to one
@@ -19,77 +19,105 @@
  * lane.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { performance } from 'node:perf_hooks';
-
-/** userId → `{ shareKey, promise }` for the operation that is running. */
-const lanes = new Map();
-
-/** Set while code is running as a lane operation, so a nested call runs inline. */
-const inside = new AsyncLocalStorage();
 
 /**
- * How long a login, a disconnect or an account deletion waits for a running
- * token operation before going ahead without the lane. Bounded so that a
+ * userId → `{ entries, tail }`: the operations that have not settled yet, in
+ * arrival order, and a promise that resolves when all of them have.
+ */
+const lanes = new Map();
+
+/**
+ * `{ userId, ended }` while code is running as a lane operation, so a nested
+ * call runs inline. `ended` is set when the operation settles: a continuation
+ * that outlives it (a fire-and-forget, a pooled socket's callback) still
+ * carries the marker, and must queue like anybody else.
+ */
+const inside = new AsyncLocalStorage();
+
+const DEFAULT_MAX_WAIT_MS = 15_000;
+
+/**
+ * How long a login, a disconnect or an account deletion waits for the token
+ * operations ahead of it before going ahead beside them. Bounded so that a
  * refresh stuck on a dead connection cannot keep a user from logging back in
  * or leaving. A refresh itself waits without a bound, as callers sharing an
- * exchange always have.
+ * exchange always have. `TOKEN_LANE_MAX_WAIT_MS` overrides it (0: do not
+ * wait); read on each call so a test can set it.
  */
-export const TOKEN_LANE_MAX_WAIT_MS = Number(process.env.TOKEN_LANE_MAX_WAIT_MS) || 15_000;
+export function tokenLaneMaxWaitMs() {
+  const raw = process.env.TOKEN_LANE_MAX_WAIT_MS;
+  const ms = raw === undefined || raw === '' ? NaN : Number(raw);
+  return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_MAX_WAIT_MS;
+}
 
-/** Resolves when `promise` settles or `ms` have passed, whichever is first. */
-function settledWithin(promise, ms) {
-  const settled = promise.then(() => {}, () => {});
-  if (ms === Infinity) return settled;
+/** Resolves when `promise` does or `ms` have passed, whichever is first. */
+function resolvedWithin(promise, ms) {
+  if (ms === Infinity) return promise;
   let timer;
   const timeout = new Promise((resolve) => { timer = setTimeout(resolve, ms); });
-  return Promise.race([settled, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
  * Run `work` as the user's only token operation.
  *
- * - `shareKey`: a caller whose key equals the running operation's shares its
- *   promise instead of waiting and running again (two concurrent 401s for one
- *   captured pair are one exchange). Any other caller waits its turn.
+ * - Operations run in arrival order. Each waits for every operation that
+ *   arrived before it, so a login that arrived first is not overtaken by a
+ *   refresh that arrived later.
+ * - `shareKey`: a caller whose key equals that of an operation still queued
+ *   or running shares its promise instead of running again (two concurrent
+ *   401s for one captured pair are one exchange).
  * - `maxWaitMs`: give up waiting after this long and run `work` anyway,
- *   outside the lane. Monotonic clock, so a test that moves `Date.now` does
- *   not move it.
- * - Called from inside the same user's operation, `work` runs inline: a
- *   revocation found during a refresh tears the connection down as part of
- *   that refresh, and must not wait for itself.
+ *   beside what is still running. It keeps its place: operations that arrive
+ *   later wait for it, and for what it gave up on.
+ * - Called from inside the same user's operation, while that operation is
+ *   still running, `work` runs inline: a revocation found during a refresh
+ *   tears the connection down as part of that refresh, and must not wait for
+ *   itself.
  *
- * @template T
- * @param {string|null|undefined} userId
- * @param {() => Promise<T>} work
- * @param {{ shareKey?: unknown, maxWaitMs?: number }} [options]
+ * @param {string|null|undefined} userId  no user: `work` just runs
+ * @param {() => Promise<T>|T} work
+ * @param {{ shareKey?: string|null, maxWaitMs?: number }} [options]
  * @returns {Promise<T>}
+ * @template T
  */
 export async function runInTokenLane(userId, work, { shareKey = null, maxWaitMs = Infinity } = {}) {
   if (userId == null) return work();
-  if (inside.getStore()?.userId === userId) return work();
+  const marker = inside.getStore();
+  if (marker && marker.userId === userId && !marker.ended) return work();
 
-  const deadline = maxWaitMs === Infinity ? Infinity : performance.now() + maxWaitMs;
-  for (;;) {
-    const running = lanes.get(userId);
-    if (!running) break;
-    if (shareKey !== null && running.shareKey === shareKey) return running.promise;
-    const left = deadline - performance.now();
-    if (left <= 0) return work();
-    await settledWithin(running.promise, left);
+  let lane = lanes.get(userId);
+  if (lane && shareKey !== null) {
+    const same = lane.entries.find((entry) => entry.shareKey === shareKey);
+    if (same) return same.promise;
+  }
+  if (!lane) {
+    lane = { entries: [], tail: Promise.resolve() };
+    lanes.set(userId, lane);
   }
 
-  // No await between the check above and the registration below.
+  // No await between reading the tail and replacing it.
+  const ahead = lane.tail;
   const entry = { shareKey, promise: null };
-  entry.promise = inside.run({ userId }, async () => work()).finally(() => {
-    // Always clear, on success AND failure, so a failed operation does not
-    // block every later one for this user.
-    if (lanes.get(userId) === entry) lanes.delete(userId);
+  entry.promise = (async () => {
+    await resolvedWithin(ahead, maxWaitMs);
+    const own = { userId, ended: false };
+    try {
+      return await inside.run(own, async () => work());
+    } finally {
+      own.ended = true;
+    }
+  })();
+  const settled = entry.promise.then(() => {}, () => {}).then(() => {
+    lane.entries.splice(lane.entries.indexOf(entry), 1);
+    if (lane.entries.length === 0 && lanes.get(userId) === lane) lanes.delete(userId);
   });
-  lanes.set(userId, entry);
+  lane.entries.push(entry);
+  lane.tail = Promise.all([ahead, settled]).then(() => {});
   return entry.promise;
 }
 
-/** Forget anything a test left running or waiting. Tests only. */
+/** Test seam: forget every lane, so one test's stuck operation cannot block the next. */
 export function clearTokenLanes() {
   lanes.clear();
 }

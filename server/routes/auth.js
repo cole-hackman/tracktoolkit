@@ -5,7 +5,7 @@ import { signSession, unsignSession, parseSessionData, createSessionCookieOption
 import { encrypt } from '../lib/crypto.js';
 import { soundcloudClient, signOut, forgetRecentRotation } from '../lib/soundcloud-client.js';
 import { disconnectUser, storeLoginTokens } from '../lib/account-lifecycle.js';
-import { runInTokenLane, TOKEN_LANE_MAX_WAIT_MS } from '../lib/token-lane.js';
+import { runInTokenLane, tokenLaneMaxWaitMs } from '../lib/token-lane.js';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
 import { safeError } from '../lib/safe-error.js';
@@ -311,7 +311,7 @@ router.delete('/account', authenticateUser, async (req, res) => {
       // asserts both through this route, not by calling them directly.
       invalidateCachedAuth(id);
       forgetRecentRotation(id);
-    }, { maxWaitMs: TOKEN_LANE_MAX_WAIT_MS });
+    }, { maxWaitMs: tokenLaneMaxWaitMs() });
     requestCache.invalidateUser(id);
     dropInvalidationMarks(id);
     await dropSnapshots(id);

@@ -18,7 +18,7 @@
 import prisma from './prisma.js';
 import logger from './logger.js';
 import { signOut, forgetRecentRotation } from './soundcloud-client.js';
-import { runInTokenLane, TOKEN_LANE_MAX_WAIT_MS } from './token-lane.js';
+import { runInTokenLane, tokenLaneMaxWaitMs } from './token-lane.js';
 import { invalidateCachedAuth } from './auth-cache.js';
 import { requestCache } from './request-cache.js';
 import { dropSnapshots } from './snapshot-cache.js';
@@ -71,7 +71,7 @@ export async function disconnectUser(userId, { accessToken, reason } = {}) {
       // its spent refresh token means revocation. Those tokens are gone too.
       forgetRecentRotation(userId);
     }
-  }, { maxWaitMs: TOKEN_LANE_MAX_WAIT_MS });
+  }, { maxWaitMs: tokenLaneMaxWaitMs() });
 
   await prisma.user.update({
     where: { id: userId },
@@ -111,5 +111,5 @@ export async function storeLoginTokens(userId, { encrypted, refresh, expiresAt }
       create: { userId, encrypted, refresh, expiresAt },
     });
     forgetRecentRotation(userId);
-  }, { maxWaitMs: TOKEN_LANE_MAX_WAIT_MS });
+  }, { maxWaitMs: tokenLaneMaxWaitMs() });
 }
