@@ -371,6 +371,48 @@ maybe('token lifecycle against a real database, with the connection failing', ()
     }, 60_000);
   });
 
+  describe('the database client', () => {
+    test('a `$transaction([...])` whose connection is lost stays whole: no statement of it is run again by itself', async () => {
+      const { default: prisma } = await import('../../server/lib/prisma.js');
+      const user = await userRow();
+      proxy.log.length = 0;
+      lose({ what: 'the user row', mode: 'before', dead: 1, reconnect: 0 });
+
+      // The shape retention.js, snapshot-cache.js and experiments.js use.
+      const outcome = await prisma.$transaction([
+        prisma.user.update({ where: { id: user.id }, data: { disconnectedAt: new Date() } }),
+        prisma.token.deleteMany({ where: { userId: user.id } }),
+      ]).then(() => 'resolved', () => 'rejected');
+      await settle();
+
+      expect(outcome).toBe('rejected');
+      expect(await account()).toBe('row, not stamped');
+      // On the wire: the one UPDATE that died, and nothing after it.
+      const writes = proxy.log.filter(([, sql]) => PATTERNS['any of them'](sql)).map(([, sql]) => sql.split(' ')[0]);
+      expect(writes).toEqual(['UPDATE']);
+    }, 60_000);
+
+    test.each([
+      ['a login', () => login().then((r) => r.ok)],
+      ['a disconnect', () => disconnect().then((r) => r.status === 200)],
+    ])('%s whose connection is lost once is run again whole and succeeds', async (_name, act) => {
+      lose({ what: 'the token row', mode: 'before', dead: 1, reconnect: 0 });
+
+      expect(await act()).toBe(true);
+      await settle();
+      await expectConsistent();
+    }, 60_000);
+
+    test('a login whose commit is acknowledged late or never is run again and leaves one signed-in user', async () => {
+      lose({ what: 'the commit', mode: 'after', dead: 1, reconnect: 0 });
+
+      expect((await login()).ok).toBe(true);
+      await settle();
+      await expectSignedIn();
+      expect(await admin.token.count()).toBe(1);
+    }, 60_000);
+  });
+
   describe('a retention sweep while a returning user signs in', () => {
     test('a user stamped a week ago is not deleted between the login clearing the stamp and storing the pair', async () => {
       expect((await disconnect()).status).toBe(200);
