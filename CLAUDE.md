@@ -590,9 +590,11 @@ in clears the stamp — but the retention job deletes the row after 6 days.
 **It must call `invalidateCachedAuth`.** `lib/auth-cache.js` memoizes the
 *decrypted* token pair for 30 seconds; without that call a request inside the
 window would keep working against tokens that no longer exist. Same landmine
-as the refresh path. It runs in a `finally` immediately after the token
-delete, so no later failure in the teardown can leave the memo holding
-credentials whose row is already gone.
+as the refresh path. It runs in a `finally` immediately after the teardown's
+transaction, also when that failed (it may have committed all the same), so
+no later failure can leave the memo holding credentials whose row is already
+gone. The one case in which it does not run is a teardown that found another
+login's token row and changed nothing.
 
 **It must stop a running growth job.** An engagement job started by
 `POST /api/growth/engage` holds the decrypted pair in its closure and checks
@@ -672,155 +674,111 @@ correctness mechanism, the other two cover the cases it cannot see:
   replaced. The entry is dropped when its pair is saved and by
   `forgetRecentRotation`, so disconnect, deletion and a login clear it with
   the memo.
-- **One token operation per user at a time, in arrival order**
-  (`server/lib/token-lane.js`). A refresh is one operation from its first
-  decision to its last piece of bookkeeping, a resume included. So are the
-  login's token transaction (`storeLoginTokens` in `account-lifecycle.js`), a
-  disconnect's and the account deletion, each together with the
-  `forgetRecentRotation` that goes with it. An operation starts when every
-  operation that arrived before it has settled. This is what the earlier
-  guards could not do one case at a time: a resume used to run beside
-  exchanges, and with its save stalled in the pool another request could
-  exchange the held token, after which the stalled save landed the older
-  pair, or dropped or replaced the newer held one, and the user was torn down
-  an hour later. Details that matter:
-  - A caller presenting the **same** refresh token as a refresh that is
-    queued or running shares its promise; one presenting another token waits
-    and then decides for itself.
-  - A login, a disconnect and a deletion wait at most
-    `TOKEN_LANE_MAX_WAIT_MS` (15 s) and then go ahead beside what is still
-    running, so a refresh stuck on a dead connection cannot keep someone from
-    logging back in or leaving. They keep their place: what arrives later
-    waits for them and for what they gave up on. A refresh waits without a
-    bound.
-  - A call made from inside the user's own operation, while it is still
-    running, runs inline (an `AsyncLocalStorage` marker that is switched off
-    when the operation settles): a revocation found during a refresh tears
-    the connection down as part of that refresh.
-  - **What it costs.** Requests for one user that need a refresh with
-    different tokens used to exchange side by side and now take turns. A
-    login, a disconnect or a deletion that arrives during a refresh waits for
-    it: normally one exchange and one save, at worst 15 s.
-  - Anything new that writes `tokens` or `users.disconnectedAt`, or calls
-    `forgetRecentRotation`, has to go through `runInTokenLane`, or it is back
-    in the position described below.
-- **"Has a token row" and "is stamped disconnected" change together.**
-  Retention deletes a stamped user after six days, tokens or not, so a row
-  under a stamp is a live account scheduled for deletion. Three transactions,
-  in `account-lifecycle.js`:
-  - login (`storeLoginTokens`): clear the stamp, upsert the pair;
-  - disconnect: set the stamp, delete the row;
-  - revocation teardown: set the stamp, delete the row **only if it still
-    holds the refresh token the revocation was judged on**
-    (`onlyIfStoredRefresh`), and undo the stamp when it does not. A login
-    that stored a new pair meanwhile is left alone; a row already gone keeps
-    whatever stamp it has.
+- **The database decides, not this process.** Three rules, and nothing
+  else, keep the token row and the stamp right:
+  1. **A login is one transaction** (`completeLogin` in
+     `account-lifecycle.js`): upsert the user, which clears `disconnectedAt`,
+     then delete and create the token row. It always makes a NEW row, so the
+     row's `id` names the login it belongs to and survives every rotation.
+  2. **A teardown is one transaction for one token row**
+     (`stampAndDeleteTokens`): set the stamp, look at the token row, delete
+     it only if it is the row the teardown is for, and otherwise undo the
+     stamp. A disconnect is for the row its request was authenticated with
+     (by `id`; the route answers 409 `SIGNED_IN_AGAIN` if another is there).
+     A revocation is for the row it was judged on (by `refresh` ciphertext).
+     No token row at all is not a mismatch: the user is stamped.
+  3. **A save replaces only a token it spent** (`_persistRefreshedTokens`):
+     every attempt reads the row and writes with
+     `updateMany({ where: { userId, refresh: <the ciphertext read> } })`.
+     Gone is P2025; holding this pair already is a save; holding anything
+     else is superseded and left alone; unreadable is retried. The ciphertext
+     works as a version stamp with no schema change: `encrypt()` draws a new
+     nonce and every writer writes `refresh` anew.
 
-  The callback's `user.upsert` no longer clears `disconnectedAt`. It runs
-  before the login takes its turn, and a refresh the login then waited for
-  could find the old grant revoked, tear down and stamp, after which the
-  login stored its pair under that stamp. **The user row is written first in
-  all three**, which is what makes Postgres queue them whether or not they
-  went through the lane. Token row first does not: a login's insert is
-  invisible to a concurrent delete, and a "stamp unless a token row exists"
-  subquery is not re-read after a lock wait. On a real Postgres 17 that left
-  a row under a stamp in 113 of 1500 concurrent rounds, and user row first in
-  0 of 1500. `tests/routes/login-teardown-races.test.js` pins the schedules
-  through the real routes; the fake database it uses
-  (`tests/helpers/fake-token-db.js`) makes a transaction atomic by
-  construction, so only a real Postgres can show a wrong statement order.
-- **Behind the lane, a second line for a token write that did not wait.** It
-  is not a guarantee and it has a known hole (open item 2):
-  - A save or a resume takes a watch (`persistWatches`) when it begins, and
-    `forgetRecentRotation` bumps it. After a forget the next write reads the
-    row and then writes with
-    `updateMany({ where: { userId, refresh: <the ciphertext just read> } })`
-    (`_swapStoredTokens`); a resume writes that way on every attempt. The
-    ciphertext works as a version stamp with no schema change: `encrypt()`
-    uses a random nonce and every writer of the table writes `refresh` anew.
-    A row that is gone ends the save (P2025) without a write. On a missed
-    swap the row is read again: gone is P2025; already holding this pair is a
-    save; holding a token the pair still replaces under a new ciphertext (a
-    re-encryption) is retried; unreadable is retried; anything else is
-    superseded and left alone.
-  - If a forget was seen at any point, nothing is held, remembered or
-    returned, even when the write had landed and only its acknowledgement
-    came late.
-  - Held pairs carry the `sequence` of their exchange. An older pair never
-    replaces a newer held one, and every ending of a save or a resume
-    (saved, superseded, row gone) drops the held pair only if it is that
-    pair or an older one. A resume that finds the row moved on also drops
-    the rotation memo's entry when it is the one for its own pair.
-  - A login forgets the held pair and the rotation memo only once its
-    transaction has succeeded, and drops the 30 s auth memo either way.
-  `tests/token-lane.test.js` covers the lane, `tests/token-save-cas.test.js`
-  one schedule per test for the token row, and
-  `tests/token-lifecycle-schedules.test.js` seeded random schedules with
-  revocations, logins that end older grants, statement failures and the
-  stamp, three ways: as the server is, with logins and disconnects not
-  waiting, and with resumes beside everything else as well
-  (`TOKEN_SCHEDULE_SEEDS=2000` for more).
+  "Has a token row" and "is stamped disconnected" must never both be true:
+  retention deletes a stamped user after six days, tokens or not. Both are
+  written only by 1 and 2. What makes those two hold, each learned by getting
+  it wrong:
+  - **Interactive transactions, run again whole** (`prisma.$retryingTransaction`
+    in `prisma.js`). The array form, `$transaction([a, b])`, went through the
+    client's retry extension, which re-ran each statement of a transaction
+    whose connection was lost as a statement of its own, on a fresh
+    connection, committing by itself: the stamp of a disconnect that had
+    answered 500 landed after the user had signed in again. The extension
+    now never retries a statement inside a transaction (it reads
+    `__internalParams.transaction`, which Prisma does not document), and
+    `$retryingTransaction` runs on the unextended client so that it does not
+    depend on that.
+  - **Safe to run twice, even after a run that committed.** A connection lost
+    during COMMIT is reported like one lost before it. The login is "make the
+    rows right"; the teardown names its row and writes the same stamp.
+  - **The user row is written first in both**, so Postgres queues them on
+    that row's lock. Token row first does not: a login's insert is invisible
+    to a concurrent delete.
+  - **The stamp is cleared in the login's transaction**, not before it (a
+    teardown could stamp again under the new row) and not after (a retention
+    sweep could delete a user stamped more than six days ago before the pair
+    was stored).
+  - Transactions wait up to 30 s for a connection and may run 30 s
+    (`TRANSACTION_OPTIONS`), like the single statements they replaced, not
+    Prisma's 2 s and 5 s.
+- **Only refreshes take turns** (`server/lib/token-lane.js`): one per user
+  at a time, in arrival order, a caller with the same refresh token sharing
+  the one queued or running. That is what keeps one refresh from presenting
+  a token another is in the middle of spending, which SoundCloud answers
+  like a revocation, and it is why a resume of a held pair cannot overlap an
+  exchange. A login, a disconnect and an account deletion do not wait there.
+  They did for a while, with a 15 s bound; once rules 1 to 3 held, the
+  waiting bought nothing and was removed.
+- **In memory**, a save or a resume takes a watch (`persistWatches`) and
+  `forgetRecentRotation` bumps it: if a login, a disconnect or a deletion
+  completed meanwhile, nothing is held, remembered or returned, even when the
+  write had landed and only its acknowledgement came late. Held pairs carry
+  the `sequence` of their exchange, and every ending of a save or a resume
+  drops the held pair only if it is that pair or an older one. A teardown
+  that found another login's row forgets nothing.
+- **Tests.** `tests/routes/token-lifecycle.integration.test.js` runs the real
+  routes against a real Postgres through a proxy that loses connections at
+  chosen statements, slows reconnects, and lets locks and the pool run out
+  (`TT_TEST_DATABASE_URL`, a throwaway local database; skipped without it,
+  **so the deploy workflow does not run it**: run it by hand before touching
+  `account-lifecycle.js`, `prisma.js` or the save).
+  `tests/routes/login-teardown-races.test.js` and
+  `tests/token-lifecycle-schedules.test.js` (seeded random schedules) use a
+  fake database that makes a transaction atomic by construction, so they
+  check the logic above and cannot check Postgres;
+  `tests/token-save-cas.test.js` pins one schedule per test for the token
+  row, `tests/token-lane.test.js` the lane.
 
 What is still open here, in order of how much it matters:
 
 1. **A held pair does not survive a restart.** A process that dies holding a
    pair leaves the row on the spent token, and that user is torn down on
    their next request. Nothing can make the pair itself durable, because it
-   is held exactly when the database would not take a write. What can change
-   is how often it happens and what it costs. Proposals, none built:
-   (a) no schema: before the exchange, touch the row with the same
-   conditional `updateMany` and do not exchange if that fails, so a token is
-   spent only when the row has just been writable; (b) schema: a nullable
-   `rotationStartedAt` on `tokens`, set by that touch and cleared by the
-   save. It does not save the pair either, but after a crash in between the
-   classifier can answer "do not know" (log in again) instead of "revoked"
-   (tokens deleted, six-day clock started); (c) no schema, a mitigation
-   only: retry held saves from an unref'd timer and on SIGTERM, so a pair
-   stays memory-only for seconds after the database recovers rather than
-   until the user's next request.
-2. **A save that has seen no forget is an unconditional update**, and the
-   watch starts at the save, not at the exchange. Two ways to reach it, both
-   pinned as `test.failing`:
-   - a row written without the lane while an exchange is outstanding: a
-     login that gave up its 15 s wait, or new code that skips the lane
-     (`tests/token-save-cas.test.js`);
-   - a request still holding an older pair, queued behind a login, when the
-     older grant is still valid at SoundCloud: its exchange succeeds and its
-     save lands over the login's pair
-     (`tests/routes/login-teardown-races.test.js`). This one needs no stall,
-     and `main` does the same.
-
-   In both the row ends holding a working pair of the same user's older
-   grant; nobody is torn down or stamped. It cannot happen at all if
-   SoundCloud ends the older grant when a user signs in again, which is not
-   known. Closing it means reading the row before every exchange and
-   refusing to spend a token that is not the stored one (proposal (a) then
-   gives the save its expected ciphertext for free). Not done because it
-   puts a read and a new decision on the path every refresh takes.
-3. **A forget that arrives late is believed.** The second line treats every
-   forget as "this pair is no longer the user's". If something forgets
-   without the lane after the row it wrote is already in use (a login whose
-   acknowledgement is slow), a save in flight for the *new* row sees that
-   forget, and if all its attempts then fail the pair is not held. The lane
-   prevents the ordering. The random schedules with the lane bypassed do not
-   produce it with the watch starting at the save, and did when the watch
-   was moved to the start of the exchange, which is why it starts where it
-   does.
-4. **A token operation that never settles blocks that user's refreshes**
-   until the process restarts. That was already true of callers sharing an
-   exchange; it is now also true behind a resume. Logins, disconnects and
-   deletions are not blocked for more than 15 s.
-5. **A user's own disconnect that lost its place applies to whatever is
-   stored when it lands.** If it gave up its wait, or its transaction was
-   slow, and the same person signed in again meanwhile, the disconnect
-   deletes the new pair and stamps. The state is consistent and they sign in
-   once more. Only the revocation teardown is tied to a row; a disconnect
-   the person asked for has no row to be tied to, because any refresh in
-   between changes the ciphertext.
-6. **Retention trusts the stamp.** A backstop would be for the six-day sweep
+   is held exactly when the database would not take a write. Proposals, none
+   built: (a) schema: a nullable `rotationStartedAt` on `tokens`, claimed
+   before the exchange and cleared by the save, so that after a crash in
+   between the classifier can answer "do not know" (log in again) instead of
+   "revoked" (tokens deleted, six-day clock started); (b) no schema, a
+   mitigation only: retry held saves from an unref'd timer and on SIGTERM,
+   so a pair stays memory-only for seconds after the database recovers
+   rather than until the user's next request.
+2. **A refresh that never settles blocks that user's refreshes** until the
+   process restarts, as callers sharing an exchange always were. Logins,
+   disconnects and deletions are not blocked by it.
+3. **A superseded save still spent a token.** A job holding an older pair
+   whose grant SoundCloud still honours exchanges it, finds the row holds a
+   login's pair, and stores nothing: the job goes on with a pair that exists
+   nowhere else, and its next refresh does the same. Harmless, wasteful, and
+   gone if SoundCloud ends older grants at a new login (not known).
+4. **Other array transactions** (`retention.js`, `snapshot-cache.js`,
+   `experiments.js`) were split the same way by the retry extension. They
+   are whole again, and for that they lost its automatic retry: a lost
+   connection now fails them cleanly. None of them is wrapped in
+   `$retryingTransaction`, because none has been checked for running twice.
+5. **Retention trusts the stamp.** A backstop would be for the six-day sweep
    to skip a stamped user that still has a `Token` row, and log it. Proposed,
-   not built: it changes the compliance sweep, and with the transactions
-   above there is no known way left to reach that state.
+   not built: it changes the compliance sweep.
 
 **Every SoundCloud call must run inside a token context**, or the same teardown
 arrives by a different door. `authenticateUser` opens one with
@@ -841,7 +799,7 @@ user. `infra/main.bicep` pins `numberOfWorkers: 1`. The conditional write
 described above is **not** the guard that would lift this: it protects a
 save, and the decision that goes wrong is the classifier's read. Raising the
 worker count needs a way for one process to see that another is in the middle
-of a rotation, which is the `rotationStartedAt` marker of proposal (b),
+of a rotation, which is the `rotationStartedAt` marker of proposal (a),
 claimed with a conditional update before the exchange.
 
 `tests/routes/token-refresh.test.js` covers all of this against a mock
@@ -1285,7 +1243,7 @@ less — the timeout means it costs nothing either way, so it stays.
    worst case of scaling out is therefore a destroyed account, not a stale
    list. Before raising `numberOfWorkers`, give one process a way to see that
    another is mid-rotation: the `rotationStartedAt` marker described under
-   Account lifecycle (proposal (b)). The conditional save that exists now
+   Account lifecycle (proposal (a)). The conditional save that exists now
    protects a write and does not do this.
 
 7. **Static Export Limitation**: `next export` doesn't support Next.js API routes. All server logic must live in the Express backend. The frontend is pure client-side React.
