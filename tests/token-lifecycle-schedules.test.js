@@ -24,11 +24,13 @@ import { createFakeTokenDb } from './helpers/fake-token-db.js';
  * time, and in half the schedules a new login also ends every older grant
  * (whether SoundCloud does that is not known). The database is
  * helpers/fake-token-db.js: the user's `disconnectedAt` and their token row,
- * with transactions that take effect whole or not at all.
+ * with transactions that take effect whole or not at all and are run again
+ * after a lost connection, including one lost after the commit landed.
  *
  * In every schedule:
  *
- *   1. a revocation teardown never deletes the row of a grant that is alive;
+ *   1. no revocation is judged on a row whose grant is alive, unless the
+ *      person had asked to disconnect it;
  *   2. "token row present" and "stamped disconnected" are never both true,
  *      after any step, and at the end exactly one of them is;
  *   3. once the database is healthy again, everything that was started
@@ -36,14 +38,12 @@ import { createFakeTokenDb } from './helpers/fake-token-db.js';
  *   4. after that, if the stored row's grant is alive, a request starting
  *      from the row works.
  *
- * Each database state runs three ways:
- *   - `on`: as the server is;
- *   - `nowait`: a login and a disconnect do not wait for the lane at all
- *     (TOKEN_LANE_MAX_WAIT_MS=0), which is what the bounded wait turns into
- *     when a refresh is stuck. Refreshes still queue among themselves;
- *   - `off`: that, and a resume runs beside whatever else is running, with
- *     only exchanges sharing a promise, as before the lane existed.
- * The last two measure what is left when the lane is bypassed.
+ * Each database state runs two ways:
+ *   - `on`: as the server is. Refreshes queue per user; a login, a
+ *     disconnect and a revocation teardown run whenever they arrive;
+ *   - `off`: a resume also runs beside whatever else is running, with only
+ *     exchanges sharing a promise, as before the lane existed. It measures
+ *     what is left if the lane is ever bypassed.
  *
  * Not modelled: a second worker process, a process restart, and a statement
  * that lands long after its caller gave up on it.
@@ -53,7 +53,6 @@ import { createFakeTokenDb } from './helpers/fake-token-db.js';
  */
 
 const ORIGINAL_ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
-const ORIGINAL_LANE_WAIT = process.env.TOKEN_LANE_MAX_WAIT_MS;
 process.env.ENCRYPTION_KEY = 'x'.repeat(32);
 
 // ── seeded PRNG (mulberry32) ────────────────────────────────────────────────
@@ -108,9 +107,7 @@ function release(entry, decision) {
   return entry.resolve(attempt(entry.exec));
 }
 
-const db = createFakeTokenDb({
-  run: (kind, exec, info) => op(kind, kind === 'tx.revoked' ? auditedTeardown(exec) : exec, info),
-});
+const db = createFakeTokenDb({ run: (kind, exec, info) => op(kind, exec, info) });
 const { state } = db;
 
 jest.unstable_mockModule('../server/lib/prisma.js', () => ({ default: db.prisma }));
@@ -133,7 +130,7 @@ jest.unstable_mockModule('../server/lib/pacing.js', () => ({
 const { encrypt, decrypt } = await import('../server/lib/crypto.js');
 const { runWithTokenContext } = await import('../server/lib/token-context.js');
 const { clearAuthCache } = await import('../server/lib/auth-cache.js');
-const { disconnectUser, storeLoginTokens } = await import('../server/lib/account-lifecycle.js');
+const { disconnectUser, completeLogin } = await import('../server/lib/account-lifecycle.js');
 const { soundcloudClient, clearRecentRotations } = await import('../server/lib/soundcloud-client.js');
 
 const KEY = process.env.ENCRYPTION_KEY;
@@ -167,16 +164,6 @@ const lineageOf = (storedRow) => {
   return lineages.find((l) => l.id === id);
 };
 
-/** Wraps the revocation transaction: did it delete the row of a live grant? */
-function auditedTeardown(exec) {
-  return () => {
-    const before = state.row;
-    return attempt(exec).finally(() => {
-      if (before && !state.row && !lineageOf(before).dead) wrongful.push(trace.length);
-    });
-  };
-}
-
 function soundCloudFetch(url, options = {}) {
   const target = String(url);
   if (target.includes('/oauth/token')) {
@@ -208,19 +195,30 @@ function capture() {
 }
 
 /**
- * What the OAuth callback does: SoundCloud issues the new grant's pair, the
- * user row is upserted (it no longer touches the stamp), then
- * `storeLoginTokens` stores the pair and clears the stamp in one transaction.
+ * What the OAuth callback does: SoundCloud issues the new grant's pair, then
+ * `completeLogin` upserts the user and replaces the token row in one
+ * transaction.
  */
-async function login(config) {
+function login(config) {
   const pair = newGrant(config.loginEndsOlderGrants);
-  const stored = {
+  return completeLogin({ id: 1, username: 'u' }, {
     encrypted: encrypt(pair.access_token, KEY),
     refresh: encrypt(pair.refresh_token, KEY),
     expiresAt: new Date(now + pair.expires_in * 1000),
-  };
-  await db.prisma.user.upsert({ update: { lastLoginAt: new Date(now) }, create: { soundcloudId: 1, lastLoginAt: new Date(now) } });
-  return storeLoginTokens(USER, stored);
+  });
+}
+
+/**
+ * What POST /api/auth/disconnect does: `authenticateUser` reads the user with
+ * their token row, and the disconnect is for that row.
+ */
+async function disconnect() {
+  const user = await db.prisma.user.findUnique({ where: { id: USER }, include: { tokens: true } });
+  const row = user?.tokens[0];
+  if (!row) return undefined;                  // 401: not signed in
+  // The person asked to leave: a later teardown of this grant is theirs too.
+  lineageOf(row).leaving = true;
+  return disconnectUser(USER, { reason: 'user', onlyIfTokenRowId: row.id });
 }
 
 /**
@@ -260,13 +258,17 @@ async function runSchedule(seed, config) {
   accessExpiry = new Map();
   clearAuthCache();
   clearRecentRotations();
-  // `on`: the real bound (15 s of real time, which no schedule lasts).
-  if (config.lane === 'on') delete process.env.TOKEN_LANE_MAX_WAIT_MS;
-  else process.env.TOKEN_LANE_MAX_WAIT_MS = '0';
   // Unknown about SoundCloud, so half the schedules each way.
   config = { ...config, loginEndsOlderGrants: random() < 0.5 };
 
-  const revoked = jest.spyOn(soundcloudClient, '_disconnectRevoked');
+  // A revocation is judged on a stored row. Was that row's grant alive, and
+  // had nobody asked to leave it?
+  const judge = soundcloudClient._disconnectRevoked.bind(soundcloudClient);
+  const revoked = jest.spyOn(soundcloudClient, '_disconnectRevoked').mockImplementation((userId, stored) => {
+    const lineage = lineages.find((l) => l.id === Number(/^g(\d+)-refresh-/.exec(stored.refresh)[1]));
+    if (!lineage.dead && !lineage.leaving) wrongful.push(trace.length);
+    return judge(userId, stored);
+  });
   const resumes = jest.spyOn(soundcloudClient, '_resumeUnsavedRotation');
   const saves = jest.spyOn(soundcloudClient, '_persistRefreshedTokens');
   const laneSpies = config.lane === 'off' ? takeOutTheLane() : [];
@@ -274,6 +276,7 @@ async function runSchedule(seed, config) {
   // live account six days later.
   let stampedLive = null;
   const checkStamp = () => {
+    if (state.uncommitted) return;      // half a transaction, visible to nobody else
     if (stampedLive === null && state.row && state.user?.disconnectedAt) stampedLive = trace.length;
   };
   let outage = false;        // while true, every database statement fails
@@ -309,11 +312,8 @@ async function runSchedule(seed, config) {
     if (parked.length > 0 && (roll < 0.6 || budget === 0)) {
       const entry = parked.splice(Math.floor(random() * parked.length), 1)[0];
       let decision = 'ok';
-      // A disconnect whose transaction fails still forgets the held pair, and
-      // the next request is then torn down. That is what the user asked for,
-      // so it is not failed here: it would only add expected teardowns.
-      const database = entry.kind.startsWith('token.') || entry.kind.startsWith('user.') || entry.kind.startsWith('tx.');
-      if (database && entry.kind !== 'tx.disconnect') {
+      const database = /^(tx:)?(token|user)\.|^tx:commit$/.test(entry.kind);
+      if (database) {
         if (outage) decision = 'fail';
         else if (chance(config.failRate)) decision = entry.write && chance(0.3) ? 'landed-but-failed' : 'fail';
       }
@@ -338,7 +338,7 @@ async function runSchedule(seed, config) {
         for (const lineage of lineages) lineage.dead = true;
         trace.push('revoked at SoundCloud');
       } else {
-        start('disconnect', disconnectUser(USER, { reason: 'user' }));
+        start('disconnect', disconnect());
       }
     } else if (config.outages && chance(0.35)) {
       outage = !outage;
@@ -374,11 +374,12 @@ async function runSchedule(seed, config) {
     probe = `${stuck} operation(s) never settled`;
     clearRecentRotations();          // free the lane for the next schedule
   } else if (state.row) {
-    const alive = !lineageOf(state.row).dead;
+    // Dead at SoundCloud, or the person asked to disconnect it and that
+    // failed half way: either way it is not expected to keep working.
+    const alive = !lineageOf(state.row).dead && !lineageOf(state.row).leaving;
     now += 10 * ACCESS_TTL_S * 1000;
     clearAuthCache();
     const answer = await callAs(capture()).then(() => 'ok', (error) => `failed: ${error.message}`);
-    // A dead grant's row is expected to fail, and to be torn down by it.
     probe = alive ? answer : 'dead grant';
   }
   checkStamp();
@@ -415,8 +416,6 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); });
 afterAll(() => {
-  if (ORIGINAL_LANE_WAIT === undefined) delete process.env.TOKEN_LANE_MAX_WAIT_MS;
-  else process.env.TOKEN_LANE_MAX_WAIT_MS = ORIGINAL_LANE_WAIT;
   if (ORIGINAL_ENCRYPTION_KEY === undefined) delete process.env.ENCRYPTION_KEY;
   else process.env.ENCRYPTION_KEY = ORIGINAL_ENCRYPTION_KEY;
   global.fetch = originalFetch;
@@ -442,8 +441,7 @@ const DATABASES = [
 
 describe.each([
   ['as the server is', 'on'],
-  ['a login and a disconnect not waiting for the lane', 'nowait'],
-  ['that, and resumes beside everything else', 'off'],
+  ['with resumes beside everything else, as before the lane', 'off'],
 ])('random schedules, %s', (_laneName, lane) => {
   test.each(DATABASES)(`%s: ${SEEDS} schedules, no live grant torn down, no row under a stamp, everything settles and a live row works`, async (name, database) => {
     const failures = [];

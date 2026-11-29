@@ -4,8 +4,7 @@ import { createPkcePair } from '../lib/pkce.js';
 import { signSession, unsignSession, parseSessionData, createSessionCookieOptions } from '../lib/session.js';
 import { encrypt } from '../lib/crypto.js';
 import { soundcloudClient, signOut, forgetRecentRotation } from '../lib/soundcloud-client.js';
-import { disconnectUser, storeLoginTokens } from '../lib/account-lifecycle.js';
-import { runInTokenLane, tokenLaneMaxWaitMs } from '../lib/token-lane.js';
+import { disconnectUser, completeLogin } from '../lib/account-lifecycle.js';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
 import { safeError } from '../lib/safe-error.js';
@@ -134,37 +133,10 @@ router.get('/callback', async (req, res) => {
     const encryptedAccessToken = encrypt(tokens.access_token, encryptionKey);
     const encryptedRefreshToken = encrypt(tokens.refresh_token, encryptionKey);
 
-    // Upsert user in database
-    const user = await prisma.user.upsert({
-      where: { soundcloudId: userInfo.id },
-      update: {
-        username: userInfo.username,
-        displayName: userInfo.display_name,
-        avatarUrl: userInfo.avatar_url,
-        // A successful login is what the inactive-account purge measures. It
-        // also un-disconnects an account the user (or SoundCloud) had cut
-        // loose, but not here: `disconnectedAt` is cleared by
-        // `storeLoginTokens`, in one transaction with the new pair, so a
-        // teardown that runs while this login waits its turn cannot leave a
-        // live account stamped for deletion.
-        lastLoginAt: new Date(),
-        updatedAt: new Date()
-      },
-      create: {
-        soundcloudId: userInfo.id,
-        username: userInfo.username,
-        displayName: userInfo.display_name,
-        avatarUrl: userInfo.avatar_url,
-        lastLoginAt: new Date(),
-        disconnectedAt: null
-      }
-    });
-
-    // Store encrypted tokens and clear the disconnect stamp. One token
-    // operation with the forget that follows it: a held unsaved pair must
-    // never overwrite this login's, and a refresh still saving the previous
-    // grant's rotation must not land over it.
-    await storeLoginTokens(user.id, {
+    // Upsert the user and store the encrypted pair, as one transaction (see
+    // account-lifecycle.js): the stamp of a returning user is cleared in the
+    // same commit that gives them a token row.
+    const user = await completeLogin(userInfo, {
       encrypted: encryptedAccessToken,
       refresh: encryptedRefreshToken,
       expiresAt,
@@ -265,7 +237,20 @@ router.post('/logout', async (req, res) => {
  */
 router.post('/disconnect', authenticateUser, async (req, res) => {
   try {
-    await disconnectUser(req.user.id, { accessToken: req.accessToken, reason: 'user' });
+    // For the token row this request was authenticated with: a login that
+    // completes while this runs is not what the person asked to disconnect.
+    const disconnected = await disconnectUser(req.user.id, {
+      accessToken: req.accessToken,
+      reason: 'user',
+      onlyIfTokenRowId: req.user.tokens?.[0]?.id,
+    });
+    if (!disconnected) {
+      // Saying "disconnected" here would be untrue: the newer login is intact.
+      return res.status(409).json({
+        code: 'SIGNED_IN_AGAIN',
+        error: 'You signed in again while this was running, so nothing was disconnected. Try again.',
+      });
+    }
     // Same call shape as logout: the cookie is host-only with a default path,
     // so it clears with no options.
     res.clearCookie('session');
@@ -299,21 +284,17 @@ router.delete('/account', authenticateUser, async (req, res) => {
     // drops the authorization on SoundCloud's side rather than leaving a live
     // grant pointing at data we no longer hold. Never throws.
     await signOut(req.accessToken);
-    // The delete and the forgetting are one token operation (token-lane.js):
-    // a refresh that is saving a rotated pair finishes first, and none starts
-    // between the row going and the memos being dropped.
-    await runInTokenLane(id, async () => {
-      await prisma.user.delete({ where: { id } });
-      // The user row and its tokens are gone; drop the memo and any cached
-      // library payloads so nothing survives the deletion in process memory.
-      // The auth memo holds DECRYPTED tokens for 30s and the rotation memo holds
-      // the last refresh's pair for a minute, so without these two a request
-      // arriving inside the window would keep working — and writing — against an
-      // account whose row no longer exists. tests/routes/account-deletion.test.js
-      // asserts both through this route, not by calling them directly.
-      invalidateCachedAuth(id);
-      forgetRecentRotation(id);
-    }, { maxWaitMs: tokenLaneMaxWaitMs() });
+    await prisma.user.delete({ where: { id } });
+    // The user row and its tokens are gone; drop the memo and any cached
+    // library payloads so nothing survives the deletion in process memory.
+    // The auth memo holds DECRYPTED tokens for 30s and the rotation memo holds
+    // the last refresh's pair for a minute, so without these two a request
+    // arriving inside the window would keep working — and writing — against an
+    // account whose row no longer exists. tests/routes/account-deletion.test.js
+    // asserts both through this route, not by calling them directly. A save
+    // that is in flight finds no row and stores nothing.
+    invalidateCachedAuth(id);
+    forgetRecentRotation(id);
     requestCache.invalidateUser(id);
     dropInvalidationMarks(id);
     await dropSnapshots(id);

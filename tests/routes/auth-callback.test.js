@@ -15,13 +15,13 @@ const userUpsert = jest.fn().mockResolvedValue({
   displayName: 'DJ',
   avatarUrl: 'https://cdn/a.jpg',
 });
-const tokenUpsert = jest.fn().mockResolvedValue({});
+const tokenDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
+const tokenCreate = jest.fn().mockResolvedValue({});
 const exchangeCodeForTokens = jest.fn();
 const getMe = jest.fn();
 
-const userUpdate = jest.fn().mockResolvedValue({});
-const prismaMock = { user: { upsert: userUpsert, update: userUpdate }, token: { upsert: tokenUpsert } };
-prismaMock.$transaction = jest.fn(transactionOver(() => prismaMock));
+const prismaMock = { user: { upsert: userUpsert }, token: { deleteMany: tokenDeleteMany, create: tokenCreate } };
+prismaMock.$retryingTransaction = jest.fn(transactionOver(() => prismaMock));
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: { exchangeCodeForTokens, getMe },
@@ -51,9 +51,9 @@ app.use('/api/auth', authRoutes);
 
 beforeEach(() => {
   userUpsert.mockClear();
-  tokenUpsert.mockClear();
-  userUpdate.mockClear();
-  prismaMock.$transaction.mockClear();
+  tokenDeleteMany.mockClear();
+  tokenCreate.mockClear();
+  prismaMock.$retryingTransaction.mockClear();
   forgetRecentRotation.mockClear();
   exchangeCodeForTokens.mockClear().mockResolvedValue({
     access_token: 'at', refresh_token: 'rt', expires_in: 3600,
@@ -63,33 +63,39 @@ beforeEach(() => {
   });
 });
 
-describe('OAuth callback — the token lane', () => {
-  // server/lib/token-lane.js. A refresh still saving the previous grant's
-  // rotation has to finish before this login's pair is stored, or its save
-  // lands over the login. The running operation here is a stand-in.
+describe('OAuth callback — a refresh in progress', () => {
   afterEach(() => clearTokenLanes());
 
-  test('the login\'s pair is stored only after a running token operation has settled, then the memos are forgotten', async () => {
+  test('the login does not wait for it, and forgets the old pair once its own is stored', async () => {
+    // What the login changes is settled in the database (account-lifecycle.js),
+    // and a save in flight only replaces a token it spent, so a slow refresh
+    // costs the person signing in nothing.
     let finish;
-    const running = runInTokenLane('user-1', () => new Promise((resolve) => { finish = resolve; }));
+    const refresh = runInTokenLane('user-1', () => new Promise((resolve) => { finish = resolve; }));
 
-    const response = request(app)
+    const response = await request(app)
       .get('/api/auth/callback?code=abc123')
-      .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com'])
-      .then((r) => r);
-    while (userUpsert.mock.calls.length === 0) await new Promise((r) => setTimeout(r, 5));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(tokenUpsert).not.toHaveBeenCalled();      // waiting its turn
-    expect(forgetRecentRotation).not.toHaveBeenCalled();
+      .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com']);
 
-    finish();
-    await running;
-    expect((await response).status).toBe(302);
-    expect(tokenUpsert).toHaveBeenCalledTimes(1);
-    expect(tokenUpsert.mock.calls[0][0].where).toEqual({ userId: 'user-1' });
+    expect(response.status).toBe(302);
+    expect(tokenCreate).toHaveBeenCalledTimes(1);
     expect(forgetRecentRotation).toHaveBeenCalledWith('user-1');
-    expect(tokenUpsert.mock.invocationCallOrder[0])
-      .toBeLessThan(forgetRecentRotation.mock.invocationCallOrder[0]);
+    expect(tokenCreate.mock.invocationCallOrder[0]).toBeLessThan(forgetRecentRotation.mock.invocationCallOrder[0]);
+    finish();
+    await refresh;
+  });
+
+  test('a login whose transaction fails forgets nothing', async () => {
+    tokenCreate.mockRejectedValueOnce(new Error('db down'));
+
+    const response = await request(app)
+      .get('/api/auth/callback?code=abc123')
+      .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com']);
+
+    expect(response.headers.location).toContain('error=callback_failed');
+    // A rotated pair this process may be holding for the row as it is must
+    // not be lost to a login that did not happen.
+    expect(forgetRecentRotation).not.toHaveBeenCalled();
   });
 });
 
@@ -107,8 +113,9 @@ describe('OAuth callback — happy path', () => {
     expect(userUpsert.mock.calls[0][0].where).toEqual({ soundcloudId: 555 });
 
     // tokens persisted, and NOT in plaintext
-    expect(tokenUpsert).toHaveBeenCalledTimes(1);
-    const tokenData = tokenUpsert.mock.calls[0][0].create;
+    expect(tokenCreate).toHaveBeenCalledTimes(1);
+    const tokenData = tokenCreate.mock.calls[0][0].data;
+    expect(tokenData.userId).toBe('user-1');
     expect(tokenData.encrypted).not.toBe('at');
     expect(tokenData.refresh).not.toBe('rt');
 
@@ -122,36 +129,35 @@ describe('OAuth callback — happy path', () => {
     expect(typeof payload.iat).toBe('number');
   });
 
-  test('stamps lastLoginAt on both branches of the upsert, and leaves disconnectedAt to the token transaction', async () => {
+  test('stamps lastLoginAt and clears disconnectedAt on both branches of the upsert', async () => {
     await request(app)
       .get('/api/auth/callback?code=abc123')
       .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com']);
 
     const { create, update } = userUpsert.mock.calls[0][0];
 
+    // Returning after a disconnect must un-disconnect the account, or the
+    // retention job would delete a user who just logged back in.
     expect(update.lastLoginAt).toBeInstanceOf(Date);
+    expect(update.disconnectedAt).toBeNull();
+
     expect(create.lastLoginAt).toBeInstanceOf(Date);
     expect(create.disconnectedAt).toBeNull();
-    // Not cleared here. The login may now wait for a refresh that tears the
-    // old grant down and stamps the user; a clear made before that wait would
-    // leave the stamp on an account that then gets its new pair.
-    expect(update).not.toHaveProperty('disconnectedAt');
   });
 
-  test('clears disconnectedAt in one transaction with the new pair, user row first', async () => {
+  test('the upsert that clears the stamp and the new token row are one transaction, user row first', async () => {
     await request(app)
       .get('/api/auth/callback?code=abc123')
       .set('Cookie', ['pkce_verifier=verifier-value', 'app_url=https://app.example.com']);
 
-    // Returning after a disconnect must un-disconnect the account, or the
-    // retention job would delete a user who just logged back in.
-    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-    expect(userUpdate).toHaveBeenCalledTimes(1);
-    expect(userUpdate).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { disconnectedAt: null } });
-    expect(tokenUpsert).toHaveBeenCalledTimes(1);
-    expect(userUpdate.mock.invocationCallOrder[0]).toBeLessThan(tokenUpsert.mock.invocationCallOrder[0]);
-    const [statements] = prismaMock.$transaction.mock.calls[0];
-    expect(statements).toHaveLength(2);
+    // One transaction, or a teardown or a retention sweep could land between
+    // the stamp being cleared and the pair being stored.
+    expect(prismaMock.$retryingTransaction).toHaveBeenCalledTimes(1);
+    const order = [userUpsert, tokenDeleteMany, tokenCreate].map((fn) => fn.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // A new row for every login: its id is what a disconnect is tied to.
+    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+    expect(tokenCreate).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -21,6 +21,7 @@ let storedTokenRow;
 
 const writeTokenRow = async (args) => {
   storedTokenRow = {
+    id: 'token-row-1',
     encrypted: args.data.encrypted,
     refresh: args.data.refresh,
     expiresAt: args.data.expiresAt,
@@ -46,7 +47,7 @@ const prismaMock = {
   user: { findUnique, update: userUpdate },
   token: { update: tokenUpdate, updateMany: tokenUpdateMany, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
 };
-prismaMock.$transaction = transactionOver(() => prismaMock);
+prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 // account-lifecycle drops the durable library tier on disconnect; that tier is
 // not what this suite is about, and it would otherwise try to reach Postgres.
@@ -129,6 +130,7 @@ beforeEach(() => {
   // The database agrees with what authenticateUser just handed out, and the
   // access token is past its expiry — the ordinary hourly boundary.
   storedTokenRow = {
+    id: 'token-row-1',
     encrypted: encrypt('stale-access', KEY),
     refresh: encrypt('good-refresh', KEY),
     expiresAt: new Date(Date.now() - 60_000),
@@ -218,10 +220,12 @@ describe('revocation detection at the refresh choke point', () => {
     // The request still fails exactly as it always has.
     expect(res.body.error).toBe('Token refresh failed');
 
-    // The row the revocation was judged on, and no other: a login may have
-    // stored a new pair by the time the teardown runs.
-    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', refresh: judged } });
-    // Stamped first, in the same transaction (see stampAndDeleteTokens).
+    // The row the revocation was judged on, and no other: the teardown looks
+    // at the row again inside its transaction, user row first, and deletes it
+    // only because it still holds the ciphertext that was judged.
+    expect(judged).toEqual(expect.any(String));
+    expect(tokenDeleteMany).toHaveBeenCalledTimes(1);
+    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { id: 'token-row-1' } });
     expect(userUpdate.mock.invocationCallOrder[0]).toBeLessThan(tokenDeleteMany.mock.invocationCallOrder[0]);
     const update = userUpdate.mock.calls[0][0];
     expect(update.where).toEqual({ id: 'user-1' });
@@ -238,7 +242,7 @@ describe('revocation detection at the refresh choke point', () => {
 
     await request(app).get('/probe').set('Cookie', sessionCookie());
 
-    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', refresh: expect.any(String) } });
+    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { id: 'token-row-1' } });
     expect(userUpdate).toHaveBeenCalled();
   });
 
@@ -416,7 +420,7 @@ describe('a spent refresh token is not a revocation', () => {
     expect(res.status).toBe(500);
     expect(res.body.error).toBe('Token refresh failed');
     expect(sc.presented).toEqual(['good-refresh', 'good-refresh', 'refresh-1']);
-    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', refresh: expect.any(String) } });
+    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { id: 'token-row-1' } });
     expect(userUpdate.mock.calls[0][0].data.disconnectedAt).toBeInstanceOf(Date);
   });
 

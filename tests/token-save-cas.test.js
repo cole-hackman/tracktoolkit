@@ -21,14 +21,13 @@ import { transactionOver } from './helpers/fake-transaction.js';
  * `parkRead` holds a read back before it executes.
  *
  * What keeps the row right, one section each:
- *   1. one token operation per user at a time (the lane, token-lane.js):
- *      refreshes, and a login, a disconnect and a deletion too;
+ *   1. one refresh per user at a time (the lane, token-lane.js);
  *   2. for refreshes that overlap anyway, held pairs ordered by exchange
  *      (tested with the lane taken out, see `withoutTheLane`);
- *   3. for a login or a disconnect that did not wait (the lane's wait is
- *      bounded for them): a compare-and-swap on the row, and nothing held,
- *      remembered or served once one of them has completed. What this second
- *      line does not catch is pinned at the end of 3b.
+ *   3. a login, a disconnect and a deletion do not wait for a refresh. A
+ *      save reads the row and replaces only a token it spent, so it never
+ *      lands over what they wrote, and nothing is held, remembered or served
+ *      once one of them has completed.
  *
  * tests/token-lifecycle-schedules.test.js explores the schedules nobody
  * wrote down.
@@ -105,7 +104,7 @@ const prismaMock = {
     update: tokenUpdate, updateMany: tokenUpdateMany, upsert: tokenUpsert, findUnique: tokenFindUnique, deleteMany: tokenDeleteMany,
   },
 };
-prismaMock.$transaction = transactionOver(() => prismaMock);
+prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
 jest.unstable_mockModule('../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../server/lib/snapshot-cache.js', () => ({
   dropSnapshots: jest.fn().mockResolvedValue(undefined),
@@ -126,7 +125,6 @@ jest.unstable_mockModule('../server/lib/pacing.js', () => ({
 const { encrypt, decrypt } = await import('../server/lib/crypto.js');
 const { runWithTokenContext } = await import('../server/lib/token-context.js');
 const { clearAuthCache, setCachedAuth, getCachedAuth } = await import('../server/lib/auth-cache.js');
-const { disconnectUser, storeLoginTokens } = await import('../server/lib/account-lifecycle.js');
 const { soundcloudClient, clearRecentRotations, forgetRecentRotation, persistWatchCount } =
   await import('../server/lib/soundcloud-client.js');
 
@@ -144,21 +142,16 @@ const setRow = (access, refresh, expiresInMs = 3600_000) => {
 };
 
 /**
- * A login that did NOT wait in the lane: its row lands and its forget runs,
- * right now, whatever else is in flight. Section 3 only. The real callback
- * goes through `storeLoginTokens`, which is `realLogin` below.
+ * A login, as far as the token row and this process's memory go: its row
+ * lands and its forget runs, right now, whatever else is in flight. The real
+ * one is a transaction (`completeLogin`), covered where the user row and the
+ * database matter: routes/login-teardown-races.test.js and the integration
+ * suite.
  */
 const login = (n = 1) => {
   setRow(`login-access-${n}`, `login-refresh-${n}`);
   forgetRecentRotation(USER);
 };
-
-/** What the OAuth callback does. */
-const realLogin = (n = 1) => storeLoginTokens(USER, {
-  encrypted: encrypt(`login-access-${n}`, KEY),
-  refresh: encrypt(`login-refresh-${n}`, KEY),
-  expiresAt: new Date(Date.now() + 3600_000),
-});
 
 /**
  * SoundCloud at a token boundary: each exchange rotates, a spent refresh token
@@ -285,7 +278,7 @@ function withoutTheLane() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe('1. one token operation per user at a time', () => {
+describe('1. one refresh per user at a time', () => {
   test('a second refresh presenting the same token shares the one that is running', async () => {
     const sc = soundCloud();
     const stall = deferred();
@@ -401,129 +394,6 @@ describe('1. one token operation per user at a time', () => {
 
     stall.resolve();
     await parked;
-  });
-});
-
-describe('1b. a login, a disconnect and an account deletion wait in the lane too', () => {
-  test('a login arriving during an exchange waits for that save, then its pair is the one stored', async () => {
-    const sc = soundCloud();
-    const exchanging = deferred();
-    const answer = deferred();
-    sc.beforeExchange = async () => { exchanging.resolve(); await answer.promise; };
-    const refresh = callAs('stale-access', 'good-refresh');
-    await exchanging.promise;
-
-    // Started from here, not from inside the refresh: a call made within a
-    // lane operation runs as part of it, which is not what a callback is.
-    const loggedIn = realLogin(1);
-    await settle();
-    expect(tokenUpsert).not.toHaveBeenCalled();         // waiting its turn
-
-    answer.resolve();
-    await refresh;                                      // the old session's request still completes
-    await loggedIn;
-
-    expect(writes.map((ciphertext) => decrypt(ciphertext, KEY))).toEqual(['refresh-1', 'login-refresh-1']);
-    expect(stored()).toBe('login-refresh-1');
-    // And the old pair is not remembered past the login.
-    const used = recordAccessTokens();
-    await callAs('stale-access', 'good-refresh');
-    expect(used.at(-1)).toBe('login-access-1');
-    expect(tornDown()).toBe(false);
-  });
-
-  test('a login arriving while a save is parked: the save lands first, the login second', async () => {
-    soundCloud();
-    const stall = deferred();
-    let n = 0;
-    beforeWrite = async () => { n += 1; if (n === 1) await stall.promise; };
-    const refresh = callAs('stale-access', 'good-refresh');
-    await settle();
-    expect(n).toBe(1);
-
-    const loggedIn = realLogin(1);
-    await settle();
-    expect(tokenUpsert).not.toHaveBeenCalled();         // waiting its turn
-
-    stall.resolve();
-    await refresh;
-    await loggedIn;
-    expect(writes.map((ciphertext) => decrypt(ciphertext, KEY))).toEqual(['refresh-1', 'login-refresh-1']);
-  });
-
-  test('a login arriving while a held pair is being resumed: the held pair never lands over it', async () => {
-    const sc = soundCloud();
-    await holdAPair();
-    advanceClock(61_000);
-    clearAuthCache();
-    const stall = deferred();
-    let n = 0;
-    beforeWrite = async () => { n += 1; if (n === 1) await stall.promise; };
-    const resume = callAs('stale-access', 'good-refresh');
-    await settle();
-
-    const loggedIn = realLogin(1);
-    stall.resolve();
-    await resume;
-    await loggedIn;
-
-    expect(stored()).toBe('login-refresh-1');
-    expect(await laterRequest(sc)).toBe('ok');
-    expect(tornDown()).toBe(false);
-  });
-
-  test('a disconnect arriving while a save is parked waits for it, and then nothing is left', async () => {
-    soundCloud();
-    const stall = deferred();
-    let n = 0;
-    beforeWrite = async () => { n += 1; if (n === 1) await stall.promise; };
-    const refresh = callAs('stale-access', 'good-refresh');
-    await settle();
-
-    const disconnected = disconnectUser(USER, { reason: 'user' });
-    await settle();
-    expect(tokenDeleteMany).not.toHaveBeenCalled();     // waiting its turn
-
-    stall.resolve();
-    await refresh;
-    await disconnected;
-    expect(row).toBeNull();
-    // Nothing remembered: the spent token is not served from memory.
-    await expect(callAs('stale-access', 'good-refresh')).rejects.toThrow();
-  });
-
-  test('a disconnect arriving while a held pair is being resumed: nothing is resurrected', async () => {
-    soundCloud();
-    await holdAPair();
-    advanceClock(61_000);
-    clearAuthCache();
-    const stall = deferred();
-    let n = 0;
-    beforeWrite = async () => { n += 1; if (n === 1) await stall.promise; };
-    const resume = callAs('stale-access', 'good-refresh');
-    await settle();
-
-    const disconnected = disconnectUser(USER, { reason: 'user' });
-    stall.resolve();
-    await resume.catch(() => {});
-    await disconnected;
-
-    expect(row).toBeNull();
-    expect(await soundcloudClient._resolveInvalidGrant('good-refresh', USER)).toBeNull();
-    await expect(callAs('stale-access', 'good-refresh')).rejects.toThrow();
-  });
-
-  test('a revocation found during a refresh tears the connection down inside that refresh', async () => {
-    // disconnectUser asks for the lane from inside a lane operation. It must
-    // run inline, not wait for itself.
-    const sc = soundCloud();
-    sc.spent.add('good-refresh');                      // SoundCloud refuses the stored token
-
-    await expect(callAs('stale-access', 'good-refresh')).rejects.toThrow();
-
-    expect(row).toBeNull();
-    expect(tokenDeleteMany).toHaveBeenCalledTimes(1);
-    expect(userUpdate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -789,7 +659,7 @@ describe('2. operations that overlap anyway: held pairs are ordered by exchange'
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe('3a. a login or a disconnect that did not wait, during a resume', () => {
+describe('3a. a login or a disconnect during a resume', () => {
   // The resume reads the row, finds the spent token it expects, and writes the
   // held pair. `change` runs when that write reaches the database: after the
   // compare, before the statement executes.
@@ -816,7 +686,9 @@ describe('3a. a login or a disconnect that did not wait, during a resume', () =>
 
     expect(stored()).toBe('login-refresh-1');
     expect(writes).toEqual([]);          // the held pair never reached the row
-    expect(tokenUpdateMany).toHaveBeenCalledTimes(1);   // superseded ends the save: no retry
+    // Four attempts failed while the pair was being held; the resume made
+    // one more, and finding the row superseded ended it without a retry.
+    expect(tokenUpdateMany).toHaveBeenCalledTimes(4 + 1);
     expect(tornDown()).toBe(false);
   });
 
@@ -975,18 +847,20 @@ describe('3a. a login or a disconnect that did not wait, during a resume', () =>
     expect(sc.presented).toEqual(['good-refresh']);
   });
 
-  test('the row deleted without a forget (a retention sweep): P2025, the held pair dropped, nothing sent upstream', async () => {
+  test('the row deleted without a forget (a retention sweep): the held pair is dropped, not written and not served', async () => {
     const sc = soundCloud();
 
     await expect(resumeWhile(() => { row = null; })).rejects.toMatchObject({ message: 'Token refresh failed' });
 
     expect(writes).toEqual([]);
-    expect(sc.presented).toEqual(['good-refresh']);     // superseded would have gone upstream again
-    // Dropped: a later presenter goes upstream instead of being served from memory.
-    setRow('stale-access', 'good-refresh', -60_000);
+    // The presented token is then settled upstream (refused: it is spent) and
+    // against the database (no row: nothing to judge revoked).
+    expect(sc.presented).toEqual(['good-refresh', 'good-refresh']);
+    expect(tornDown()).toBe(false);
+    // Dropped: a later presenter goes upstream again instead of being served from memory.
     advanceClock(3 * 61_000);
     await callAs('stale-access', 'good-refresh').catch(() => {});
-    expect(sc.presented).toEqual(['good-refresh', 'good-refresh']);
+    expect(sc.presented).toEqual(['good-refresh', 'good-refresh', 'good-refresh']);
   });
 
   test('a save that lands but reports failure: the retry recognises its own pair', async () => {
@@ -1019,18 +893,12 @@ describe('3a. a login or a disconnect that did not wait, during a resume', () =>
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe('3b. a login or a disconnect that did not wait, during an exchange and its save', () => {
-  // Still open in this second line, and pinned so it is noticed when it
-  // closes: a save that has seen no forget issues the ordinary unconditional
-  // update. So a row written without the lane while the exchange was in
-  // flight is written over, whether or not its forget has run by then (the
-  // watch starts at the save). `storeLoginTokens` waits in the lane, which is
-  // what keeps a login out of this position (section 1b); this is what is
-  // left if it gives up waiting. Harmless if SoundCloud keeps the older grant
-  // valid after a new login (unknown); otherwise the row ends on a dead pair.
-  // Closing it here means reading and comparing the row before every save:
-  // see CLAUDE.md, Account lifecycle.
-  test.failing.each([
+describe('3b. a login or a disconnect during an exchange and its save', () => {
+  // This was open while a save that had seen no forget was one unconditional
+  // update: a row written while the exchange was in flight was written over,
+  // whether or not its forget had run by then. Every save now reads the row
+  // and replaces only a token it spent.
+  test.each([
     ['and whose forget has run', () => login(1)],
     ['and whose forget has not run yet', () => setRow('login-access-1', 'login-refresh-1')],
   ])('a login that did not wait, landing during the exchange %s, is not written over', async (_name, land) => {
@@ -1115,8 +983,8 @@ describe('3b. a login or a disconnect that did not wait, during an exchange and 
     await callAs('stale-access', 'good-refresh').catch(() => {});
 
     expect(stored()).toBe('refresh-1');
-    expect(tokenUpdateMany).toHaveBeenCalledTimes(1);
-    expect(tokenUpdateMany.mock.calls[0][0].where).toEqual({ userId: USER, refresh: expect.any(String) });
+    expect(tokenUpdateMany).toHaveBeenCalledTimes(2);     // the attempt that failed, and the one that landed
+    expect(tokenUpdateMany.mock.calls[1][0].where).toEqual({ userId: USER, refresh: expect.any(String) });
   });
 
   test('a retry after a disconnect: the row is read as gone, and a login inserting its row next is not written over', async () => {
@@ -1212,16 +1080,18 @@ describe('no save is left being watched once it has ended', () => {
   });
 });
 
-describe('the ordinary save is unchanged', () => {
-  test('a refresh with nothing held and nothing forgotten is one unconditional update', async () => {
+describe('the ordinary save', () => {
+  test('a refresh with nothing held and nothing forgotten is one read and one conditional write', async () => {
     soundCloud();
 
     await callAs('stale-access', 'good-refresh');
 
     expect(stored()).toBe('refresh-1');
-    expect(tokenUpdate).toHaveBeenCalledTimes(1);
-    expect(tokenUpdateMany).not.toHaveBeenCalled();
-    expect(tokenFindUnique).not.toHaveBeenCalled();
+    expect(tokenFindUnique).toHaveBeenCalledTimes(1);
+    expect(tokenUpdateMany).toHaveBeenCalledTimes(1);
+    // On the ciphertext that was read: nothing else can have been replaced.
+    expect(tokenUpdateMany.mock.calls[0][0].where).toEqual({ userId: USER, refresh: expect.any(String) });
+    expect(tokenUpdate).not.toHaveBeenCalled();
   });
 
   test('five requests presenting a spent token while its pair is held: one save, nothing sent upstream', async () => {

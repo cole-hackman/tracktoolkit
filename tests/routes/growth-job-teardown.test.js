@@ -54,10 +54,10 @@ const signOut = jest.fn().mockResolvedValue(true);
 
 const prismaMock = {
   user: { delete: userDelete, update: userUpdate },
-  token: { deleteMany: tokenDeleteMany },
+  token: { deleteMany: tokenDeleteMany, findUnique: jest.fn(async () => ({ id: 'token-row-1', refresh: 'ciphertext' })) },
   growthAction: { create: growthActionCreate },
 };
-prismaMock.$transaction = transactionOver(() => prismaMock);
+prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: {},

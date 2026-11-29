@@ -1,16 +1,18 @@
 import { jest } from '@jest/globals';
 import { Response } from 'node-fetch';
+import { tokenRows } from './helpers/token-rows.js';
 
 // A refresh persists, so the paths that refresh need a database. Mocked rather
 // than stubbed out, because `_refreshAndPersistNow` now REFUSES to exchange
 // without a user context — there would be nowhere to put the rotated pair —
 // and the tests below that refresh therefore run inside a context, exactly as
 // `authenticateUser` (and, since C1-b, the growth scheduler) opens one.
+process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
+// Every write that lands on the token row, as `{ where: { userId }, data }`.
 const tokenUpdate = jest.fn().mockResolvedValue({});
-const tokenFindUnique = jest.fn().mockResolvedValue(null);
-jest.unstable_mockModule('../server/lib/prisma.js', () => ({
-  default: { token: { update: tokenUpdate, findUnique: tokenFindUnique } },
-}));
+const { encrypt } = await import('../server/lib/crypto.js');
+const rows = tokenRows({ encrypt, key: process.env.ENCRYPTION_KEY, onWrite: (args) => tokenUpdate(args) });
+jest.unstable_mockModule('../server/lib/prisma.js', () => ({ default: { token: rows.token } }));
 
 // We will import the client file and monkey patch fetch
 const { soundcloudClient, clearRecentRotations } =
@@ -28,6 +30,9 @@ describe('soundcloud client behaviors', () => {
     global.fetch = jest.fn();
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     tokenUpdate.mockClear();
+    // The stored row holds the refresh token these tests present.
+    rows.clear();
+    rows.hold('user-1', 'r1');
     // Module state: a rotation remembered by one test would otherwise answer
     // the next test's refresh without a fetch.
     clearRecentRotations();
@@ -370,6 +375,8 @@ describe('paginate crawl bounds', () => {
   });
 
   test('a persistently 401ing endpoint gives up instead of refreshing forever', async () => {
+    rows.clear();
+    rows.hold('user-1', 'rt');
     global.fetch = jest.fn(async (url) => {
       if (String(url).includes('oauth/token')) {
         return new Response(

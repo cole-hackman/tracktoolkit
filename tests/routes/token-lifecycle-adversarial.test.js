@@ -55,7 +55,7 @@ const prismaMock = {
   token: { update: tokenUpdate, updateMany: tokenUpdateMany, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
   growthAction: { create: jest.fn().mockResolvedValue({}) },
 };
-prismaMock.$transaction = transactionOver(() => prismaMock);
+prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/snapshot-cache.js', () => ({
   dropSnapshots: jest.fn().mockResolvedValue(undefined),

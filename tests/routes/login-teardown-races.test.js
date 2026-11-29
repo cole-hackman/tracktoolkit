@@ -7,19 +7,25 @@ import { createFakeTokenDb } from '../helpers/fake-token-db.js';
 
 /**
  * A login, a disconnect and a revocation teardown arriving around each other,
- * through the real routes, the real client and the real lane, against a fake
- * of the user row and the token row (helpers/fake-token-db.js).
+ * through the real routes and the real client, against a fake of the user
+ * row and the token row (helpers/fake-token-db.js).
  *
  * The state that must never be left behind is "token row present, user
  * stamped disconnected": retention deletes a stamped user after six days,
- * tokens or not. The callback used to clear the stamp in its `user.upsert`
- * and then wait for the lane. A refresh it waited for found the old grant
- * revoked, tore down and stamped; the login then stored its pair under that
- * stamp.
+ * tokens or not. Three things keep it from happening, and each test here is
+ * about one of them:
+ *   - a login is one transaction: the upsert that clears the stamp and the
+ *     new token row commit together;
+ *   - a teardown is one transaction, and it is for one token row: the one a
+ *     disconnect was authenticated with, or the one a revocation was judged
+ *     on. Any other row means a login got there first, and nothing changes;
+ *   - a refresh saves only over a token it spent, so it never puts a pair
+ *     back over a login's or after a disconnect.
+ * None of them waits for another in this process: the database orders them.
  *
- * Now the stamp and the row change together, in one transaction each for a
- * login, a disconnect and a revocation teardown, and a revocation teardown
- * applies only to the row it was judged on.
+ * The fake makes a transaction atomic by construction. Whether the real
+ * statements on a real Postgres add up to that, with the connection failing,
+ * is routes/token-lifecycle.integration.test.js.
  */
 
 const ORIGINAL_ENV = { ...process.env };
@@ -31,13 +37,16 @@ process.env.SOUNDCLOUD_CLIENT_ID ||= 'client-id';
 process.env.SOUNDCLOUD_CLIENT_SECRET ||= 'client-secret';
 process.env.SOUNDCLOUD_REDIRECT_URI ||= 'https://app.example.com/api/auth/callback';
 
-const log = [];               // every statement and transaction, in the order it reached the database
+const log = [];               // every statement, in the order it reached the database
 let hook = null;              // async (kind) => void | throws: runs before the statement takes effect
+let after = null;             // async (kind) => void | throws: runs once it has
 const db = createFakeTokenDb({
   run: async (kind, exec) => {
     log.push(kind);
     if (hook) await hook(kind);
-    return exec();
+    const result = await exec();
+    if (after) await after(kind);
+    return result;
   },
 });
 const { state } = db;
@@ -107,7 +116,7 @@ const jobWith = (access, refresh) => runWithTokenContext(
 ).then(() => 'served', () => 'refused');
 
 const setRow = (access, refresh) => {
-  state.row = { encrypted: encrypt(access, KEY), refresh: encrypt(refresh, KEY), expiresAt: new Date(Date.now() - 60_000) };
+  state.row = { ...state.row, encrypted: encrypt(access, KEY), refresh: encrypt(refresh, KEY), expiresAt: new Date(Date.now() - 60_000) };
 };
 const stored = () => state.row && decrypt(state.row.refresh, KEY);
 const stamped = () => state.user.disconnectedAt !== null;
@@ -134,11 +143,12 @@ let sc;
 beforeEach(() => {
   log.length = 0;
   hook = null;
+  after = null;
   dropSnapshots.mockClear();
-  delete process.env.TOKEN_LANE_MAX_WAIT_MS;
   clearAuthCache();
   clearRecentRotations();
   state.user = { id: 'user-1', soundcloudId: 1, username: 'u', disconnectedAt: null };
+  state.row = { id: 'token-row-0', userId: 'user-1' };
   setRow('stale', 'T0');
   sc = { valid: new Set(['T0']), refused: new Set(['stale']), issued: 0, presented: [], gate: null };
   global.fetch = jest.fn(async (url, options = {}) => {
@@ -175,105 +185,200 @@ async function refreshInFlight() {
   await until(() => sc.presented.length === 1);
   return { release: parked.resolve, request };
 }
+const lost = () => Object.assign(new Error('Server has closed the connection'), { code: 'P1017' });
+const poolTimeout = () => Object.assign(new Error('pool'), { code: 'P2024' });
+/** Runs `then` once, the first time a statement of `kind` has taken effect. */
+const afterFirst = (kind, then) => {
+  let done = false;
+  after = async (seen) => {
+    if (done || seen !== kind) return;
+    done = true;
+    await then();
+  };
+};
+const infoLines = () => console.log.mock.calls.map((args) => args[0]);
+const errorLines = () => console.error.mock.calls.map((args) => args[0]);
 
-describe('a login waiting for a refresh that finds the old grant revoked', () => {
-  test('the grant was revoked before the login: the login ends signed in and not stamped', async () => {
-    sc.valid.delete('T0');
-    const refresh = await refreshInFlight();
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(60);
-    expect(log).not.toContain('tx.login');            // waiting its turn
-
-    refresh.release();
-    const response = await callback;
-    await refresh.request;
-
-    expect(response.status).toBe(302);
-    expect(response.headers.location).toBe('https://app.example.com/dashboard');
-    // The teardown ran first, on the old row, and stamped. The login then
-    // stored its pair and cleared the stamp in one transaction.
-    expect(log.filter((kind) => kind.startsWith('tx.'))).toEqual(['tx.revoked', 'tx.login']);
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-  });
-
-  test('SoundCloud drops the older grant when the user signs in again, with another tab mid-refresh', async () => {
-    const refresh = await refreshInFlight();
-    hook = async (kind) => { if (kind === 'user.upsert') sc.valid.delete('T0'); };
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(60);
-
-    refresh.release();
-    await Promise.all([refresh.request, callback]);
-
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-    expect((await probe()).status).toBe(200);
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-  });
-
-  test('the callback does not clear the stamp before it has its turn', async () => {
+describe('a login is one transaction', () => {
+  test('the stamp is cleared and the new token row stored together, user row first, in a new row', async () => {
     state.user.disconnectedAt = new Date();
     state.row = null;
-    hook = async (kind) => { if (kind === 'tx.login') throw Object.assign(new Error('pool'), { code: 'P2024' }); };
 
     const response = await login();
 
-    // The login failed at the token transaction: still disconnected, still
-    // stamped, so the six-day sweep still applies to it.
-    expect(response.headers.location).toContain('error=callback_failed');
-    expect(account()).toEqual({ stored: null, stamped: true });
-  });
-});
-
-describe('a disconnect and a login around each other', () => {
-  test('disconnect, then login, behind a slow refresh: they run in that order and the login stands', async () => {
-    const refresh = await refreshInFlight();
-    const leaving = disconnect();
-    await wait(60);
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(60);
-
-    refresh.release();
-    await Promise.all([refresh.request, leaving, callback]);
-
-    expect(log.filter((kind) => kind.startsWith('tx.'))).toEqual(['tx.disconnect', 'tx.login']);
+    expect(response.headers.location).toBe('https://app.example.com/dashboard');
+    expect(log).toEqual(['tx:user.upsert', 'tx:token.deleteMany', 'tx:token.create', 'tx:commit']);
     expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
   });
 
-  test('login, then disconnect, behind a slow refresh: they run in that order and the disconnect stands', async () => {
-    const refresh = await refreshInFlight();
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    const leaving = disconnect();
-    await wait(60);
+  test('every login makes a new token row, so the row\'s id names the login', async () => {
+    const before = state.row.id;
+    await login();
+    const first = state.row.id;
+    await login();
 
-    refresh.release();
-    await Promise.all([refresh.request, leaving, callback]);
+    expect(new Set([before, first, state.row.id]).size).toBe(3);
+  });
 
-    expect(log.filter((kind) => kind.startsWith('tx.'))).toEqual(['tx.login', 'tx.disconnect']);
+  test('a login that fails at the token row leaves a disconnected user disconnected and stamped', async () => {
+    state.user.disconnectedAt = new Date();
+    state.row = null;
+    hook = async (kind) => { if (kind === 'tx:token.create') throw poolTimeout(); };
+
+    const response = await login();
+
+    // Still stamped, so the six-day sweep still applies to it.
+    expect(response.headers.location).toContain('error=callback_failed');
     expect(account()).toEqual({ stored: null, stamped: true });
   });
 
-  test('a disconnect whose transaction is slow, and a login that arrives meanwhile: the login waits for it', async () => {
-    const slow = deferred();
-    hook = async (kind) => { if (kind === 'tx.disconnect') await slow.promise; };
-    const leaving = disconnect();
-    await until(() => log.includes('tx.disconnect'));
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(60);
-    expect(log).not.toContain('tx.login');
+  test('a commit that lands but is reported lost: run again, and the user is signed in once', async () => {
+    let commits = 0;
+    after = async (kind) => {
+      if (kind !== 'tx:commit') return;
+      commits += 1;
+      if (commits === 1) throw lost();
+    };
 
-    slow.resolve();
-    await Promise.all([leaving, callback]);
+    const response = await login();
+
+    expect(response.headers.location).toBe('https://app.example.com/dashboard');
+    expect(commits).toBe(2);
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+    expect((await probe()).status).toBe(200);
+  });
+});
+
+describe('a revocation teardown is for the row it was judged on', () => {
+  test('an ordinary revocation: the row goes and the user is stamped, together', async () => {
+    sc.valid.delete('T0');
+
+    await Promise.all(Array.from({ length: 10 }, probe));
+
+    expect(log.filter((kind) => kind.startsWith('tx:'))).toEqual(['tx:user.update', 'tx:token.findUnique', 'tx:token.deleteMany', 'tx:commit']);
+    expect(account()).toEqual({ stored: null, stamped: true });
+    expect(dropSnapshots).toHaveBeenCalledTimes(1);
+    await login();
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+    expect((await probe()).status).toBe(200);
+  });
+
+  test('a login lands between the judgement and the teardown: nothing is deleted or stamped', async () => {
+    sc.valid.delete('T0');
+    // The classifier has read the old row and judged it revoked; the person
+    // signs in before the teardown starts.
+    let signedIn;
+    afterFirst('token.findUnique', async () => { signedIn = await login(); });
+
+    await probe();
+
+    expect(signedIn.status).toBe(302);
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+    // Not a teardown at all: the new login's cached library is not dropped,
+    // and a superseded judgement is not reported as a failed disconnect.
+    expect(dropSnapshots).not.toHaveBeenCalled();
+    expect(errorLines()).not.toContain('[ERROR] [account] disconnect after revocation failed:');
+    expect(infoLines()).toContain('[INFO] [account] disconnect skipped: another login holds the token row');
+    expect((await probe()).status).toBe(200);
+  });
+
+  test('a login that completes while the refresh is still at SoundCloud: the refusal is not read as a revocation', async () => {
+    const refresh = await refreshInFlight();
+    sc.valid.delete('T0');
+
+    expect((await login()).status).toBe(302);          // does not wait for the refresh
+    refresh.release();
+    await refresh.request;
+
+    expect(log.filter((kind) => kind === 'tx:user.update')).toEqual([]);   // no teardown started
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+  });
+
+  test('a disconnect got there first: the teardown finds no row and the user stays stamped', async () => {
+    sc.valid.delete('T0');
+    afterFirst('token.findUnique', async () => { await disconnect(); });
+
+    await probe();
+
+    expect(account()).toEqual({ stored: null, stamped: true });
+  });
+
+  test('a teardown whose transaction fails changes neither half', async () => {
+    sc.valid.delete('T0');
+    hook = async (kind) => { if (kind === 'tx:token.deleteMany') throw poolTimeout(); };
+
+    await probe();
+
+    expect(account()).toEqual({ stored: 'T0', stamped: false });
+  });
+
+  test('a teardown whose commit landed but was reported lost, with a login before it is run again: the login stands', async () => {
+    sc.valid.delete('T0');
+    let commits = 0;
+    after = async (kind) => {
+      if (kind !== 'tx:commit') return;
+      commits += 1;
+      if (commits === 1) throw lost();
+    };
+    hook = async (kind) => {
+      if (kind !== 'tx:retry') return;
+      hook = null;
+      after = null;
+      // The first run did commit: the row is gone and the user stamped.
+      expect(account()).toEqual({ stored: null, stamped: true });
+      expect((await login()).status).toBe(302);
+    };
+
+    await probe();
+
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+  });
+});
+
+describe('a disconnect is for the row its request was authenticated with', () => {
+  test('an ordinary disconnect: stamp and delete together, user row first', async () => {
+    const response = await disconnect();
+
+    expect(response.status).toBe(200);
+    expect(log.filter((kind) => kind.startsWith('tx:'))).toEqual(['tx:user.update', 'tx:token.findUnique', 'tx:token.deleteMany', 'tx:commit']);
+    expect(account()).toEqual({ stored: null, stamped: true });
+  });
+
+  test('the person signs in again while the disconnect is on its way: nothing is disconnected, and it says so', async () => {
+    // The disconnect has been authenticated against the old row; the login
+    // replaces that row before the disconnect's transaction starts.
+    afterFirst('user.findUnique', async () => { expect((await login()).status).toBe(302); });
+
+    const response = await disconnect();
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('SIGNED_IN_AGAIN');
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+    expect(dropSnapshots).not.toHaveBeenCalled();
+  });
+
+  test('a disconnect whose commit landed but was reported lost, with a login before it is run again: the login stands', async () => {
+    let commits = 0;
+    after = async (kind) => {
+      if (kind !== 'tx:commit') return;
+      commits += 1;
+      if (commits === 1) throw lost();
+    };
+    hook = async (kind) => {
+      if (kind !== 'tx:retry') return;
+      hook = null;
+      after = null;
+      expect(account()).toEqual({ stored: null, stamped: true });
+      expect((await login()).status).toBe(302);
+    };
+
+    await disconnect();
 
     expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
   });
 
   test('a disconnect whose transaction fails changes neither half', async () => {
-    hook = async (kind) => { if (kind === 'tx.disconnect') throw Object.assign(new Error('pool'), { code: 'P2024' }); };
+    hook = async (kind) => { if (kind === 'tx:token.deleteMany') throw poolTimeout(); };
 
     const response = await disconnect();
 
@@ -293,122 +398,31 @@ describe('a disconnect and a login around each other', () => {
   }, 20_000);
 });
 
-describe('a revocation teardown applies only to the row it was judged on', () => {
-  test('a login that did not wait lands between the judgement and the teardown: nothing is deleted or stamped', async () => {
-    process.env.TOKEN_LANE_MAX_WAIT_MS = '0';
-    sc.valid.delete('T0');
-    const teardown = deferred();
-    hook = async (kind) => { if (kind === 'tx.revoked') await teardown.promise; };
-    const request = probe();
-    await until(() => log.includes('tx.revoked'));       // judged revoked on T0, teardown parked
-
-    const response = await login();
-    expect(response.status).toBe(302);
-    teardown.resolve();
-    await request;
-
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-    // Not a teardown at all: the new login's cached library is not dropped,
-    // and a superseded judgement is not reported as a failed disconnect.
-    expect(dropSnapshots).not.toHaveBeenCalled();
-    expect(console.error.mock.calls.map((args) => args[0])).not.toContain('[ERROR] [account] disconnect after revocation failed:');
-    expect(console.log.mock.calls.map((args) => args[0])).toContain('[INFO] [account] disconnect skipped: the stored pair changed');
-    expect((await probe()).status).toBe(200);
-  });
-
-  test('a login arriving while the teardown is at the database waits for it and ends signed in', async () => {
-    sc.valid.delete('T0');
-    const teardown = deferred();
-    hook = async (kind) => { if (kind === 'tx.revoked') await teardown.promise; };
-    const request = probe();
-    await until(() => log.includes('tx.revoked'));
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(60);
-
-    teardown.resolve();
-    await Promise.all([request, callback]);
-
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-  });
-
-  test('a disconnect got there first: the teardown finds no row and leaves the stamp it found', async () => {
-    process.env.TOKEN_LANE_MAX_WAIT_MS = '0';
-    sc.valid.delete('T0');
-    const teardown = deferred();
-    hook = async (kind) => { if (kind === 'tx.revoked') await teardown.promise; };
-    const request = probe();
-    await until(() => log.includes('tx.revoked'));
-    await disconnect();
-    const stampedAt = state.user.disconnectedAt;
-
-    teardown.resolve();
-    await request;
-
-    expect(account()).toEqual({ stored: null, stamped: true });
-    expect(state.user.disconnectedAt).toBe(stampedAt);   // the six-day clock is not restarted
-  });
-
-  test('an ordinary revocation: the row goes and the user is stamped, together', async () => {
-    sc.valid.delete('T0');
-
-    await Promise.all(Array.from({ length: 10 }, probe));
-
-    expect(log.filter((kind) => kind.startsWith('tx.'))).toEqual(['tx.revoked']);
-    expect(account()).toEqual({ stored: null, stamped: true });
-    expect(dropSnapshots).toHaveBeenCalledTimes(1);
-    await login();
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-    expect((await probe()).status).toBe(200);
-  });
-
-  test('a teardown whose transaction fails changes neither half', async () => {
-    sc.valid.delete('T0');
-    hook = async (kind) => { if (kind === 'tx.revoked') throw Object.assign(new Error('pool'), { code: 'P2024' }); };
-
-    await probe();
-
-    expect(account()).toEqual({ stored: 'T0', stamped: false });
-  });
-});
-
 describe('after a login, nothing from the pair before it is used or written', () => {
-  /** A job holding an older pair starts its refresh behind a login that is waiting. */
-  async function jobQueuedBehindALogin() {
-    const refresh = await refreshInFlight();
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(40);
-    const job = jobWith('stale', 'X0');
-    await wait(40);
-    refresh.release();
-    await Promise.allSettled([refresh.request, callback, job]);
-    return job;
-  }
+  test.each([
+    ['is still valid at SoundCloud', true],
+    ['is no longer honoured', false],
+  ])('a job holding an older pair that %s refreshes after the login: the row stays the login\'s', async (_name, valid) => {
+    if (valid) sc.valid.add('X0');
+    await login();
 
-  test('a job holding an older pair that SoundCloud no longer honours, queued behind the login: the row stays the login\'s', async () => {
-    const job = await jobQueuedBehindALogin();
+    await jobWith('stale', 'X0');
 
-    // Refused, found superseded (the row holds another pair), and answered
-    // from the row: no teardown, nothing written.
-    expect(await job).toBe('served');
-    expect(log.filter((kind) => kind.startsWith('tx.'))).toEqual(['tx.login']);
+    // Its exchange may succeed, but its save only replaces a token it spent,
+    // and the row holds the login's.
     expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
+    expect((await probe()).status).toBe(200);
   });
 
-  // NOT fixed, and the same on main. If the older grant is still valid at
-  // SoundCloud, the job's exchange succeeds and its save is the ordinary
-  // unconditional update, so the row ends holding the older grant's new pair.
-  // It is a working pair of the same user and nothing is torn down; the
-  // login's grant is simply not the one stored. Closing it means reading the
-  // row before every exchange (see CLAUDE.md, Account lifecycle, open item 2).
-  // Remove `.failing` when it is.
-  test.failing('the same job when the older grant is still valid: its save lands over the login\'s pair', async () => {
-    sc.valid.add('X0');
+  test('a refresh that was at SoundCloud while the person signed in again does not save over the login', async () => {
+    const refresh = await refreshInFlight();
 
-    await jobQueuedBehindALogin();
+    expect((await login()).status).toBe(302);
+    refresh.release();
+    await refresh.request;
 
-    expect(stored()).toBe('L-refresh');
+    expect(sc.issued).toBe(1);                         // the exchange did succeed
+    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
   });
 
   test('the 30 s auth memo is dropped by the login, so the next request starts from the login\'s pair', async () => {
@@ -425,98 +439,21 @@ describe('after a login, nothing from the pair before it is used or written', ()
   });
 });
 
-describe('the wait for the lane is bounded for a login, a disconnect and a deletion', () => {
-  let stuck;
-  let stuckRequest;
-  beforeEach(() => {
-    process.env.TOKEN_LANE_MAX_WAIT_MS = '300';
-    stuck = deferred();
-    stuckRequest = null;
-  });
-  // Let the parked exchange go once the test has made its point, so nothing
-  // is left open when the file ends.
-  afterEach(async () => {
-    stuck.resolve();
-    await stuckRequest;
-  });
-
-  /** A refresh that does not come back from SoundCloud while the test runs. */
-  async function stuckRefresh() {
-    sc.gate = async (presented) => { if (presented === 'T0') await stuck.promise; };
-    stuckRequest = probe();
-    await until(() => sc.presented.length === 1);
-  }
-  const timed = async (start) => {
-    const started = Date.now();
-    const response = await start();
-    return { response, took: Date.now() - started };
-  };
-
-  test('a login waits, gives up and goes ahead', async () => {
-    await stuckRefresh();
-
-    const { response, took } = await timed(login);
-
-    expect(response.status).toBe(302);
-    expect(took).toBeGreaterThanOrEqual(250);
-    expect(took).toBeLessThan(3000);
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-  });
-
-  test('a disconnect waits, gives up and goes ahead', async () => {
-    await stuckRefresh();
-
-    const { response, took } = await timed(disconnect);
-
-    expect(response.status).toBe(200);
-    expect(took).toBeGreaterThanOrEqual(250);
-    expect(took).toBeLessThan(3000);
-    expect(account()).toEqual({ stored: null, stamped: true });
-  });
-
-  test('an account deletion waits, gives up and goes ahead', async () => {
-    await stuckRefresh();
-
-    const { response, took } = await timed(deleteAccount);
-
-    expect(response.status).toBe(200);
-    expect(took).toBeGreaterThanOrEqual(250);
-    expect(took).toBeLessThan(3000);
-    expect(state.user).toBeNull();
-  });
-
-  test('a refresh that does come back is waited for, not overtaken', async () => {
-    process.env.TOKEN_LANE_MAX_WAIT_MS = '3000';
-    const refresh = await refreshInFlight();
-    const callback = login();
-    await until(() => log.includes('user.upsert'));
-    await wait(150);
-    expect(log).not.toContain('tx.login');
-
-    refresh.release();
-    await Promise.all([refresh.request, callback]);
-
-    expect(log.indexOf('token.update')).toBeLessThan(log.indexOf('tx.login'));
-    expect(account()).toEqual({ stored: 'L-refresh', stamped: false });
-  });
-});
-
 describe('disconnect and saves', () => {
   test('a disconnect arriving while a save is at the database: nothing is put back, in the row or in memory', async () => {
     const save = deferred();
-    let updates = 0;
+    let writes = 0;
     hook = async (kind) => {
-      if (kind !== 'token.update') return;
-      updates += 1;
-      if (updates === 1) await save.promise;
+      if (kind !== 'token.updateMany') return;
+      writes += 1;
+      if (writes === 1) await save.promise;
     };
     const request = probe();
-    await until(() => log.includes('token.update'));
-    const leaving = disconnect();
-    await wait(60);
+    await until(() => log.includes('token.updateMany'));
+    expect((await disconnect()).status).toBe(200);
 
     save.resolve();
-    await Promise.all([request, leaving]);
+    await request;
 
     expect(account()).toEqual({ stored: null, stamped: true });
     expect(await jobWith('stale', 'T0')).toBe('refused');
@@ -524,17 +461,10 @@ describe('disconnect and saves', () => {
 
   test('a job behind a disconnect whose save fails on the row that has gone: its pair is not kept for a disconnected user', async () => {
     sc.valid.add('X0');
-    const refresh = await refreshInFlight();
-    const leaving = disconnect();
-    await wait(60);
-    // The job's save meets a pool timeout where the update would have said
-    // "no such row", on every attempt.
-    hook = async (kind) => {
-      if (kind === 'token.update' && state.row === null) throw Object.assign(new Error('pool'), { code: 'P2024' });
-    };
-    const job = jobWith('stale', 'X0');
-    refresh.release();
-    await Promise.allSettled([refresh.request, leaving, job]);
+    await disconnect();
+    // The job's save cannot read the row at all, on every attempt.
+    hook = async (kind) => { if (kind === 'token.findUnique') throw poolTimeout(); };
+    await jobWith('stale', 'X0');
     hook = null;
     expect(account()).toEqual({ stored: null, stamped: true });
 
@@ -543,11 +473,12 @@ describe('disconnect and saves', () => {
     expect(sc.presented).toEqual(['X0']);      // settled upstream, not served from memory
   }, 20_000);
 
-  test('ten requests at one expiry: one exchange, one save', async () => {
+  test('ten requests at one expiry: one exchange, one read and one conditional write', async () => {
     const responses = await Promise.all(Array.from({ length: 10 }, probe));
 
     expect(responses.every((r) => r.status === 200)).toBe(true);
     expect(sc.presented).toEqual(['T0']);
-    expect(log.filter((kind) => kind === 'token.update')).toHaveLength(1);
+    expect(log.filter((kind) => kind === 'token.updateMany')).toHaveLength(1);
+    expect(log.filter((kind) => kind === 'token.findUnique')).toHaveLength(1);
   });
 });

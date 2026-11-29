@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { tokenRows } from './helpers/token-rows.js';
 import { Response } from 'node-fetch';
 
 /**
@@ -22,14 +23,17 @@ import { Response } from 'node-fetch';
 const growthActionFindMany = jest.fn();
 const growthActionUpdate = jest.fn().mockResolvedValue({});
 const userFindUnique = jest.fn();
+// Every write that lands on the token row, as `{ where: { userId }, data }`.
 const tokenUpdate = jest.fn().mockResolvedValue({});
-const tokenFindUnique = jest.fn().mockResolvedValue(null);
+process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
+const { encrypt: encryptForRows } = await import('../server/lib/crypto.js');
+const rows = tokenRows({ encrypt: encryptForRows, key: process.env.ENCRYPTION_KEY, onWrite: (args) => tokenUpdate(args) });
 
 jest.unstable_mockModule('../server/lib/prisma.js', () => ({
   default: {
     growthAction: { findMany: growthActionFindMany, update: growthActionUpdate },
     user: { findUnique: userFindUnique },
-    token: { update: tokenUpdate, findUnique: tokenFindUnique },
+    token: rows.token,
   },
 }));
 // The scheduler paces itself between users; one user per test, but keep the
@@ -75,6 +79,8 @@ beforeEach(() => {
   ]);
   growthActionUpdate.mockClear();
   tokenUpdate.mockClear();
+  rows.clear();
+  rows.hold('user-1', 'good-refresh');
   userFindUnique.mockReset().mockResolvedValue({
     id: 'user-1',
     tokens: [{
