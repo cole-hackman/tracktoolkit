@@ -15,6 +15,8 @@ import { getAnalyticsWriteHealth, logOperation } from '../lib/analytics.js';
 import { USERS_METRIC_KEY, TRACKS_METRIC_KEY } from '../lib/retention.js';
 import { heavyOperationRateLimiter } from '../middleware/rateLimiter.js';
 import { enrichTrackIds } from '../lib/enrichment.js';
+import { describeFlags } from '../lib/flags.js';
+import { experimentReadout, rolloutGate, serializeFlagConfig } from '../lib/experiments.js';
 
 const router = express.Router();
 
@@ -177,15 +179,47 @@ function fillDays(days, rowSets, build) {
 
 const CSV_MAX_ROWS = 10_000;
 
-/** Send rows as a CSV attachment (RFC 4180 quoting, BOM for Excel). */
+// Keep this pattern identical to CSV_FORMULA_PREFIX_RE in
+// frontend-UI/src/lib/csv.ts: tests/csv-guard-parity.test.js compares the two.
+const CSV_FORMULA_PREFIX_RE = /^[\t\r\n]|^[\s\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
+
+/**
+ * One CSV cell: RFC 4180 quoting plus a spreadsheet formula guard.
+ *
+ * Titles, artist names, feedback messages and admin notes are free text that
+ * somebody else wrote, and Excel / Sheets / LibreOffice execute a cell that
+ * opens with =, +, -, @, tab, CR or LF — so `=HYPERLINK("http://evil...")` in
+ * a track title would fire when an admin opens the export. Prefixing an
+ * apostrophe makes the cell literal text; the spreadsheet does not show it and
+ * the raw CSV still reads plainly.
+ *
+ * "Opens with" is judged the way a spreadsheet might see the cell: anything it
+ * does not show or may trim (spaces of any width, control characters,
+ * zero-width and direction marks, a stray BOM) is skipped first, and the
+ * full-width forms of = + - @ count, since they are read as formulas in some
+ * locales. The value itself is never changed, only prefixed.
+ *
+ * Only strings are guarded. A JS number or bigint cannot carry a formula, and
+ * guarding it would turn a legitimate negative count or duration into the text
+ * `'-1`, which no longer sorts or sums as a number.
+ */
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  let str = v instanceof Date ? v.toISOString() : String(v);
+  if (typeof v === 'string' && CSV_FORMULA_PREFIX_RE.test(str)) str = `'${str}`;
+  // \r is in the quote class: a lone CR is a row break to some parsers, so a
+  // value containing one must stay inside its quoted field.
+  return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+/**
+ * Send rows as a CSV attachment (RFC 4180 quoting, formula guard, BOM for
+ * Excel). Every admin CSV export goes through here, so there is one escape and
+ * one guard, not one per route that drift apart.
+ */
 function sendCsv(res, filename, header, rows) {
-  const escape = (v) => {
-    if (v === null || v === undefined) return '';
-    const str = v instanceof Date ? v.toISOString() : String(v);
-    return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-  };
-  const lines = [header.map(escape).join(',')];
-  for (const row of rows) lines.push(header.map(k => escape(row[k])).join(','));
+  const lines = [header.map(csvCell).join(',')];
+  for (const row of rows) lines.push(header.map(k => csvCell(row[k])).join(','));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.send(`\ufeff${lines.join('\n')}`);
@@ -1270,21 +1304,14 @@ router.get('/feedback/beta-emails', authenticateUser, adminAuth, async (req, res
       },
     });
 
-    const escape = (v) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const header = ['email', 'platform', 'interest', 'wantsCall', 'rekordboxUse', 'createdAt'];
-    const lines = [header.join(',')];
-    for (const r of rows) {
-      lines.push([
-        r.email, r.platform, r.interest, r.wantsCall, r.rekordboxUse, r.createdAt.toISOString(),
-      ].map(escape).join(','));
-    }
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="beta-emails.csv"');
-    res.send(`﻿${lines.join('\n')}`);
+    // Through the shared writer, so the invite list gets the same formula
+    // guard as every other export — `platform` and `interest` are free text.
+    return sendCsv(
+      res,
+      'beta-emails.csv',
+      ['email', 'platform', 'interest', 'wantsCall', 'rekordboxUse', 'createdAt'],
+      rows,
+    );
   } catch (err) {
     logger.error('[admin/feedback/beta-emails] Error:', safeError(err));
     res.status(500).json({ error: 'Failed to export beta emails' });
@@ -1464,33 +1491,17 @@ router.get('/feedback-items.csv', authenticateUser, adminAuth, async (req, res) 
       },
     });
 
-    // Same shape as the beta-emails export, plus a formula guard: `message`
-    // and `adminNote` are free text, and Excel / Sheets / LibreOffice execute
-    // a cell that opens with =, +, -, @, tab or CR. Prefixing an apostrophe
-    // makes the cell literal text; the apostrophe is not shown by the
-    // spreadsheet and the raw CSV still reads plainly.
-    const escape = (v) => {
-      let s = v === null || v === undefined ? '' : String(v);
-      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-      // \r joins the class: a lone CR is a row break to some parsers, so a
-      // message containing one must stay inside its quoted field.
-      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const header = [
-      'id', 'createdAt', 'type', 'status', 'username', 'soundcloudId',
-      'page', 'email', 'message', 'adminNote',
-    ];
-    const lines = [header.join(',')];
-    for (const r of rows) {
-      lines.push([
-        r.id, r.createdAt.toISOString(), r.type, r.status, r.user?.username ?? '',
-        r.soundcloudId, r.page, r.email, r.message, r.adminNote,
-      ].map(escape).join(','));
-    }
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="feedback.csv"');
-    res.send(`﻿${lines.join('\n')}`);
+    // `message` and `adminNote` are free text; `sendCsv` applies the formula
+    // guard and the CR-aware quoting (see `csvCell`).
+    return sendCsv(
+      res,
+      'feedback.csv',
+      [
+        'id', 'createdAt', 'type', 'status', 'username', 'soundcloudId',
+        'page', 'email', 'message', 'adminNote',
+      ],
+      rows.map((r) => ({ ...r, username: r.user?.username ?? '' })),
+    );
   } catch (err) {
     logger.error('[admin/feedback-items.csv] Error:', safeError(err));
     res.status(500).json({ error: 'Failed to export feedback' });
@@ -1812,6 +1823,56 @@ router.get('/downloads/events', authenticateUser, adminAuth, async (req, res) =>
   } catch (err) {
     logger.error('[admin/downloads/events] Error:', safeError(err));
     res.status(500).json({ error: 'Failed to fetch download events' });
+  }
+});
+
+// ─── Flags and experiments ───────────────────────────────────────────────────
+
+/**
+ * GET /api/admin/experiments
+ *
+ * Every flag in lib/flags.js with the configuration this process is actually
+ * running: the percent and where it came from (the default, or the App
+ * Service setting), start, end, whether it is killed, and any setting that
+ * was refused. A rollout flag that declares a guard also carries its gate
+ * reading (lib/experiments.js, rolloutGate).
+ *
+ * Read-only. A flag is changed in App Service settings, never from here.
+ */
+router.get('/experiments', authenticateUser, adminAuth, async (req, res) => {
+  try {
+    const now = new Date();
+    const flags = await Promise.all(
+      describeFlags().map(async (config) => ({
+        ...serializeFlagConfig(config),
+        gate: config.kind === 'rollout' ? await rolloutGate(config, { now }) : null,
+      })),
+    );
+    res.json({ generatedAt: now.toISOString(), flags });
+  } catch (err) {
+    logger.error('[admin/experiments] Error:', safeError(err));
+    res.status(500).json({ error: 'Failed to fetch flags' });
+  }
+});
+
+/**
+ * GET /api/admin/experiments/:key/readout
+ *
+ * One experiment, per arm: enrolled, window complete, activated, the rate,
+ * and the guardrails (operation errors, feedback). The same numbers come out
+ * of the `-- name: readout` query in the experiment's pre-registration
+ * document. The test between the arms is null until the experiment is final;
+ * see experimentReadout for the rule.
+ */
+router.get('/experiments/:key/readout', authenticateUser, adminAuth, async (req, res) => {
+  try {
+    const key = typeof req.params.key === 'string' ? req.params.key : '';
+    const readout = /^[a-z0-9-]{2,60}$/.test(key) ? await experimentReadout(key) : null;
+    if (!readout) return res.status(404).json({ error: 'No such experiment' });
+    res.json(readout);
+  } catch (err) {
+    logger.error('[admin/experiments/readout] Error:', safeError(err));
+    res.status(500).json({ error: 'Failed to fetch the experiment readout' });
   }
 });
 

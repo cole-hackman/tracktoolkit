@@ -71,7 +71,7 @@ describe('bulk-like stops at SoundCloud\'s rate limit', () => {
     expect(res.body.rateLimited).toBe(true);
     expect(res.body.results).toEqual([
       { trackId: 1, status: 'ok' },
-      { trackId: 2, status: 'error', error: 'API request failed: 429' },
+      { trackId: 2, status: 'error', error: 'SoundCloud rate limit reached — try again later' },
       { trackId: 3, status: 'skipped' },
       { trackId: 4, status: 'skipped' },
     ]);
@@ -166,7 +166,9 @@ describe('one bulk-like at a time per user', () => {
   }, 30000);
 
   test('a client that disconnects stops the run instead of leaving it working unseen', async () => {
-    const server = app.listen(0);
+    // 127.0.0.1, not the wildcard default: see tests/setup-loopback.js.
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
     const { port } = server.address();
     let calls = 0;
     likeTrack.mockImplementation(async () => { calls += 1; await new Promise((r) => setTimeout(r, 50)); return {}; });
