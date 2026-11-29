@@ -480,19 +480,6 @@ export default function DashboardPage() {
         title="Dashboard"
         backHref=""
         description="Quick access to your tools, stats, and recent activity."
-        actions={
-          user?.avatar_url ? (
-            <img
-              src={user.avatar_url}
-              alt={user.display_name || "Your profile"}
-              width={40}
-              height={40}
-              loading="lazy"
-              decoding="async"
-              className="h-10 w-10 shrink-0 rounded-full ring-2 ring-primary/20"
-            />
-          ) : undefined
-        }
       />
 
       <div className="space-y-6">
