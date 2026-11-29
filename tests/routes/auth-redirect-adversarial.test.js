@@ -17,12 +17,13 @@ process.env.SESSION_SECRET ||= 's'.repeat(40);
 const exchangeCodeForTokens = jest.fn();
 const getMe = jest.fn();
 
-jest.unstable_mockModule('../../server/lib/prisma.js', () => ({
-  default: {
-    user: { upsert: jest.fn().mockResolvedValue({ id: 'u1', soundcloudId: 1, username: 'dj' }) },
-    token: { upsert: jest.fn().mockResolvedValue({}) },
-  },
-}));
+// The callback stores the login in one transaction (account-lifecycle.js).
+const prismaMock = {
+  user: { upsert: jest.fn().mockResolvedValue({ id: 'u1', soundcloudId: 1, username: 'dj' }) },
+  token: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }), create: jest.fn().mockResolvedValue({}) },
+  $retryingTransaction: jest.fn(async (work) => work(prismaMock)),
+};
+jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: { exchangeCodeForTokens, getMe },
   fetchWithTimeout: jest.fn(async () => ({ ok: false, status: 503 })),
