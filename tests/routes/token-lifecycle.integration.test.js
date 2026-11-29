@@ -131,6 +131,24 @@ maybe('token lifecycle against a real database, with the connection failing', ()
       return null;
     };
   }
+  /**
+   * Per kind of statement: the first `kills` lose their connection, and the
+   * one after that is held back for `slowMs` before it goes through. A
+   * statement that is tried again on its own then arrives long after the
+   * request that issued it has answered.
+   */
+  function loseThenStall(plan) {
+    const seen = {};
+    proxy.fault = (sql) => {
+      for (const [what, { kills = 0, slowMs = 0 }] of Object.entries(plan)) {
+        if (!PATTERNS[what](sql)) continue;
+        seen[what] = (seen[what] || 0) + 1;
+        if (seen[what] <= kills) return 'before';
+        if (seen[what] === kills + 1 && slowMs > 0) return wait(slowMs).then(() => null);
+      }
+      return null;
+    };
+  }
   /** No more losses. Connections stay slow to come up until `settle`. */
   const noMoreLosses = () => { proxy.fault = null; };
   const healthy = () => { proxy.fault = null; proxy.connectDelayMs = 0; };
@@ -291,6 +309,54 @@ maybe('token lifecycle against a real database, with the connection failing', ()
       await expectSignedIn();
     }, 60_000);
 
+    // What a per-statement retry did to a transaction: one statement gave up
+    // (the request answered 500) while the other, tried again by itself, was
+    // still on its way, and landed after whatever the person did next.
+    const STALLS = [
+      ['its stamp is still on its way when its delete gives up', { 'the user row': { kills: 1, slowMs: 1500 }, 'the token row': { kills: 3 } }],
+      ['its delete is still on its way when its stamp gives up', { 'the user row': { kills: 3 }, 'the token row': { kills: 1, slowMs: 1500 } }],
+    ];
+    test.each(STALLS)('a disconnect that fails while %s: the user signs in again and stays signed in', async (_name, plan) => {
+      loseThenStall(plan);
+      await disconnect();
+      const signedIn = await login();
+      await wait(2500);
+      healthy();
+
+      // The losses still armed may have hit this login too. One that said
+      // yes must hold; one that said no is simply made again.
+      if (!signedIn.ok) expect((await login()).ok).toBe(true);
+      await expectSignedIn();
+    }, 60_000);
+
+    test.each(STALLS)('a revocation teardown that fails while %s: the user signs in again and stays signed in', async (_name, plan) => {
+      for (const grant of sc.grants) grant.dead = true;
+      loseThenStall(plan);
+      await probe();
+      const signedIn = await login();
+      await wait(2500);
+      healthy();
+
+      // The losses still armed may have hit this login too. One that said
+      // yes must hold; one that said no is simply made again.
+      if (!signedIn.ok) expect((await login()).ok).toBe(true);
+      await expectSignedIn();
+    }, 60_000);
+
+    test.each([
+      ['its token row is still on its way when its user row gives up', { 'the user row': { kills: 3 }, 'the token row': { kills: 1, slowMs: 1500 } }],
+      ['its user row is still on its way when its token row gives up', { 'the user row': { kills: 1, slowMs: 1500 }, 'the token row': { kills: 3 } }],
+    ])('a login that fails while %s, then a disconnect: the disconnect stands', async (_name, plan) => {
+      loseThenStall(plan);
+      await login();
+      const left = await disconnect();
+      await wait(2500);
+      healthy();
+
+      await expectConsistent();
+      if (left.status === 200) expect(await account()).toBe('no row, stamped');
+    }, 60_000);
+
     test.each(FAULTS.filter((f) => f.what !== 'the commit'))(`during a refresh, ${NAME}: the user is not torn down`, async (fault) => {
       expireStoredAccess();
       lose(fault);
@@ -413,6 +479,14 @@ maybe('token lifecycle against a real database, with the connection failing', ()
           lose(fault);
           story.push(`lose ${fault.what} ${fault.mode} x${fault.dead} reconnect ${fault.reconnect}`);
         }
+        else if (random() < 0.5) {
+          const plan = {
+            'the user row': { kills: Math.floor(random() * 4), slowMs: pick([0, 600, 1200]) },
+            'the token row': { kills: Math.floor(random() * 4), slowMs: pick([0, 600, 1200]) },
+          };
+          loseThenStall(plan);
+          story.push(`stall ${JSON.stringify(plan)}`);
+        }
         if (random() < 0.15) { proxy.blackout(300 + Math.floor(random() * 900)); story.push('blackout'); }
         const running = [];
         const steps = 2 + Math.floor(random() * 5);
@@ -427,10 +501,11 @@ maybe('token lifecycle against a real database, with the connection failing', ()
           if (random() < 0.5) await wait(Math.floor(random() * 40));
         }
         await Promise.all(running);
-        noMoreLosses();
-        // Sign in while whatever was lost is still on its way back.
+        // Sign in while whatever was lost is still on its way back. Not
+        // `noMoreLosses()` first: a statement being held back has to stay held.
         const early = random() < 0.5 ? await login() : null;
         if (early) story.push(`early login ${early.ok}`);
+        await wait(1300);
         await settle();
         const settledAs = await account();
         if (early?.ok && settledAs !== 'row, not stamped') story.push('EARLY LOGIN LOST');
