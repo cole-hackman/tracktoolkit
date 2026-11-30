@@ -1814,7 +1814,9 @@ router.get('/downloads/events', authenticateUser, adminAuth, async (req, res) =>
         artist: r.artist ?? null,
         channel: r.channel,
         via: r.via,
-        reason: r.reason ?? null,
+        // Gate reasons are the extension's free text and errorMessage rows can
+        // predate storedErrorText, so both are cleaned on the way out.
+        reason: storedErrorText(r.reason),
         user: { id: r.user_id, username: r.username, displayName: r.display_name },
       })),
       total: Number(countRows[0]?.total ?? 0),

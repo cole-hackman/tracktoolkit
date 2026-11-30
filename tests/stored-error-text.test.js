@@ -56,4 +56,39 @@ describe('storedErrorText', () => {
   test.each([null, undefined, 42, {}, '', '   '])('%p is null', (value) => {
     expect(storedErrorText(value)).toBeNull();
   });
+  test.each([
+    'monkey: x failed',
+    'turkey=1',
+    'Remix (P2025 edit) failed',
+    'Invalid P1234 title',
+    'prismatic fail',
+  ])('ordinary text is not mangled: %s', (text) => {
+    expect(storedErrorText(text)).toBe(text);
+  });
+
+  test('a bare "key:" is still treated as a secret (ambiguous, so redacted)', () => {
+    expect(storedErrorText('key: abc123')).not.toContain('abc123');
+  });
+
+  test('a secret after an underscore is still redacted', () => {
+    expect(storedErrorText('x_token=abc123 failed')).not.toContain('abc123');
+  });
+
+  test('a schemeless signed link loses its signature', () => {
+    const out = storedErrorText('403 cf-media.sndcdn.com/a.mp3?Policy=pp&Signature=ss&Key-Pair-Id=kk');
+    expect(out).not.toMatch(/pp|ss|kk/);
+  });
+
+  test('long hostile input is cut before the regexes run', () => {
+    const started = Date.now();
+    storedErrorText('a'.repeat(200000));
+    storedErrorText('a@a.'.repeat(50000));
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  test('a Prisma code cut by the cap stays stable', () => {
+    const text = `${'x'.repeat(295)} P12345 more`;
+    const once = storedErrorText(text);
+    expect(storedErrorText(once)).toBe(once);
+  });
 });

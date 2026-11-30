@@ -8,7 +8,9 @@ export const SECRET_PATTERNS = [
   // key=X, key: X, key = 'X', "key":"X". The value runs to the next
   // whitespace, so a password holding a comma or a quote goes whole.
   [
-    /(client_secret|session_secret|encryption_key|access_token|refresh_token|api_key|authorization|password|secret|token|key)["']?\s*[=:]\s*\S+/gi,
+    // Not after a letter, so "monkey: x" and "turkey=1" keep their words;
+    // after "_" or a digit it still matches ("x_token=", "sc2key=").
+    /(?<![A-Za-z])(client_secret|session_secret|encryption_key|access_token|refresh_token|api_key|authorization|password|secret|token|key)["']?\s*[=:]\s*\S+/gi,
     '$1=***',
   ],
   // ?code=X in a query string: names the list above does not have.

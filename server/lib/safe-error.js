@@ -132,12 +132,19 @@ export function logFailure(what, fields, errors) {
 
 // Text that means a database error, whose message names the host, the port,
 // the database or the query. It is stored as this phrase and nothing else.
-const DATABASE_TEXT = /prisma|database server|postgres(?:ql)?:\/\/|connection pool|\bP\d{4}\b/i;
+// No bare Prisma code (P2025): a track title can hold one, and only a Prisma
+// message names the host, which always says one of these.
+const DATABASE_TEXT = /\bprisma(?:client)?\b|database server|postgres(?:ql)?:\/\/|connection pool/i;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 // A link keeps its host and loses the rest: a signed CDN link carries its
 // signature in the path or the query, and a pasted page link can carry a
 // secret token.
 const URL_TEXT = /\bhttps?:\/\/([A-Za-z0-9.-]+)[^\s"'<>]*/gi;
+// A signed link without its scheme still carries its signature in the query.
+const SIGNED_PARAM = /([?&](?:Policy|Signature|Key-Pair-Id|Expires|X-Amz-[A-Za-z-]+|sig|signature|token))=[^&\s"'<>]+/gi;
+// The regexes below are not linear on every input (EMAIL backtracks), so they
+// never see more than this. Real error text is far shorter.
+const INPUT_MAX = 2000;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g;
 export const STORED_ERROR_MAX = 300;
@@ -157,12 +164,13 @@ export const STORED_ERROR_MAX = 300;
 export function storedErrorText(text) {
   try {
     if (typeof text !== 'string') return null;
-    if (DATABASE_TEXT.test(text)) return 'Database error';
-    let out = text.replace(CONTROL, ' ');
+    const input = text.slice(0, INPUT_MAX);
+    if (DATABASE_TEXT.test(input)) return 'Database error';
+    let out = input.replace(CONTROL, ' ');
     out = redactSecrets(out);
-    out = out.replace(/(?:token|secret|key|password)=[^&\s]+/gi, '[REDACTED]');
-    out = out.replace(EMAIL, '[email]');
     out = out.replace(URL_TEXT, (_, host) => `https://${host}/…`);
+    out = out.replace(SIGNED_PARAM, '$1=***');
+    out = out.replace(EMAIL, '[email]');
     out = out.replace(/\s+/g, ' ').trim();
     if (out.length > STORED_ERROR_MAX) out = `${out.slice(0, STORED_ERROR_MAX - 1)}…`;
     return out === '' ? null : out;

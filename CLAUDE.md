@@ -1488,10 +1488,13 @@ What is kept of the error instead:
   logger's secret patterns, a database error stored as "Database error", an
   email as `[email]`, a link cut to its host, control characters removed, 300
   characters at most. Fixed text ("API request failed: 403", "Unlike failed")
-  passes unchanged. The column is read back in `GET /api/auth/export` and the
-  admin Operations list, and both pass it through `storedErrorText` again
-  (idempotent), so rows written before it are cleaned on the way out without
-  a migration. The admin search still matches the stored text.
+  passes unchanged. The column is read back in `GET /api/auth/export`, the
+  admin Operations list and the admin Downloads events (`reason`, which also
+  carries a gate's extension-supplied reason, itself cleaned when written), and
+  each passes it through `storedErrorText` again (idempotent), so rows written
+  before it are cleaned on the way out without a migration. The admin
+  Operations search still matches the stored text, so it can find a substring
+  of an older raw row.
 
 Other log lines use `safeError` or the raw message. The logger's own redaction
 (`SECRET_PATTERNS` in `redact.js`, used by `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value

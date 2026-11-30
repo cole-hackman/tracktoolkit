@@ -106,6 +106,13 @@ describe('POST /api/downloads/gate-results', () => {
     expect(logOperation.mock.calls[0][0].metadata.title).toBe('Bad Title');
   });
 
+  test('a failure reason is stored cleaned: no email, no signed link', async () => {
+    await post({ runId: 'run-1', results: [{ id: 12, site: 'droploud', status: 'failed', reason: 'failed https://x.example/p?sig=abc for a@b.co' }] });
+    const call = logOperation.mock.calls[0][0];
+    expect(call.metadata.reason).toBe('failed https://x.example/… for [email]');
+    // errorMessage is cleaned inside logOperation (mocked here); see analytics-contract.
+  });
+
   test.each([
     ['no body at all', {}],
     ['an empty results list', { runId: 'r', results: [] }],
