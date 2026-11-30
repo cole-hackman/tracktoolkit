@@ -72,6 +72,12 @@ describe('storedErrorText', () => {
     'Invalid value 2-290059-123456789-AbCdEfGhIjKlMnOp',
     'client 7f3a9b2c4d5e6f708192a3b4c5d6e7f8 rejected',
     'eyJhbGciOiJIUzI1NiJ9',
+    // found by the fourth review
+    'correcthorsebatterystaplecorrecthorsebat',
+    'getaddrinfo_enotfound',
+    'connect fe80:abcd:ef01:ff00:aaaa:bbbb:cccc:dddd',
+    '4111111111111111',
+    '4111-1111-1111-1111',
   ])('withholds %s', (text) => {
     expect(storedErrorText(text)).toBe(W);
   });

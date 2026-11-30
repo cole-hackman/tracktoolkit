@@ -140,10 +140,12 @@ const PLAIN = /^[A-Za-z0-9 .,'()!?:;-]{1,200}$/;
 const SENSITIVE = /token|secret|passw|bearer|cookie|credential|signature|session|auth|key|database|getaddrinfo|enotfound|econnrefused|etimedout/i;
 // A host or an address, even in otherwise plain text.
 // Also an IPv6 "::", digits spaced like an address ("10 0 0 5") and a port.
-const HOST_SHAPE = /[A-Za-z0-9-]\.[A-Za-z]{2,}|\d+\.\d+\.\d+|\w:\d|::|\d+ \d+ \d+|\bport \d/i;
+const HOST_SHAPE = /[A-Za-z0-9-]\.[A-Za-z]{2,}|\d+\.\d+\.\d+|\w:\d|::|\d+ \d+ \d+|\bport \d|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){3,}\b/i;
 // A long run that mixes letters and digits reads as a key, a token or an id
 // someone pasted; so does any single run of 24 or more.
-const OPAQUE = /(?=[A-Za-z0-9-]{16,})(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9-]{16,}|[A-Za-z0-9]{24,}/;
+// Twelve or more digits, hyphens allowed between them, read as a card or an
+// account number.
+const OPAQUE = /(?=[A-Za-z0-9-]{16,})(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9-]{16,}|[A-Za-z0-9]{24,}|(?:\d-?){12,}/;
 // A lower-case reason code ("upstream_error", "invalid_redirect_target").
 const REASON_CODE = /^[a-z]+(?:_[a-z]+){0,4}$/;
 // Characters that carry nothing and only hide what is around them.
@@ -182,7 +184,12 @@ export function storedErrorText(text) {
     if (OWN_MESSAGE.test(clean)) return clean;
     const ending = OWN_MESSAGE_ENDING.exec(clean);
     if (ending) return ending[1];
-    if (clean.length <= 40 && REASON_CODE.test(clean)) return clean;
+    if (
+      clean.length <= 40
+      && REASON_CODE.test(clean)
+      && !SENSITIVE.test(clean.replace(/[^A-Za-z]/g, ''))
+      && !/[a-z]{24,}/.test(clean)
+    ) return clean;
     if (
       PLAIN.test(clean)
       && !SENSITIVE.test(clean.replace(/[^A-Za-z]/g, ''))
