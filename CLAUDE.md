@@ -146,7 +146,14 @@ built when it was `None`. Both stay:
    empty `req.body`, so every mutating route's validator fails closed. **Do not
    add `express.urlencoded()`** without revisiting `docs/SECURITY.md`.
 
-Regression tests: `tests/routes/origin.test.js`, `tests/routes/feedback-authz.test.js`.
+Ahead of both, `createCorsPolicy` (`server/middleware/cors-policy.js`, mounted in
+`server/index.js` before every route) answers **403** `{ error: 'Origin
+not allowed' }` to any request, any method, whose `Origin` is present and not
+allowed. It used to hand `cors` an Error, which became a 500 and an
+"Unhandled error" log line per foreign probe.
+
+Regression tests: `tests/routes/origin.test.js`, `tests/routes/feedback-authz.test.js`,
+`tests/routes/cors-policy.test.js`.
 
 Known limitation: there is no server-side session revocation list. Logout clears
 the cookie, but a previously exfiltrated cookie stays valid until its `iat` TTL
