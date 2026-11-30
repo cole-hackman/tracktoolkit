@@ -275,7 +275,7 @@ export const validateEnv = (req, res, next) => {
 
 /**
  * Is this Origin allowed to make credentialed state-changing requests?
- * Mirrors the CORS allowlist in server/index.js. Parsed fresh per call
+ * Mirrors the CORS allowlist in server/middleware/cors-policy.js. Parsed fresh per call
  * (same pattern as adminAuth) so env changes apply without restart.
  */
 export function isTrustedOrigin(origin) {
