@@ -1,94 +1,107 @@
-import { storedErrorText, STORED_ERROR_MAX } from '../server/lib/safe-error.js';
+import { storedErrorText, cleanLogMetadata, WITHHELD_ERROR_TEXT } from '../server/lib/safe-error.js';
+
+const W = WITHHELD_ERROR_TEXT;
 
 describe('storedErrorText', () => {
   test.each([
     'API request failed: 403',
+    'API request failed after token refresh: 401',
+    'Token refresh failed',
     'Resolve error: 404',
+    'fetch failed',
     'Unlike failed',
+    'Like failed',
+    'Resolve failed',
     'Auto-Allow is off',
     'SoundCloud did not return a download link.',
-  ])('keeps the fixed message %s', (text) => {
+    'The artist may have turned downloads off.',
+    'Error opening a TLS connection: bad certificate for db host',
+    'Remix (P2025 edit) failed',
+    'Track Prisma - Lights blocked',
+  ])('keeps %s', (text) => {
     expect(storedErrorText(text)).toBe(text);
   });
 
-  test('a database error is only "Database error"', () => {
-    expect(storedErrorText("Can't reach database server at `tracktoolkit-pg.postgres.database.azure.com:5432`")).toBe('Database error');
-    expect(storedErrorText('\nInvalid `prisma.user.update()` invocation:\n\nAn operation failed')).toBe('Database error');
-    expect(storedErrorText('postgresql://admin:hunter2@db.example:5432/app refused')).toBe('Database error');
-    expect(storedErrorText('Timed out fetching a new connection from the connection pool.')).toBe('Database error');
+  test('keeps only the fixed ending of the client JSON error', () => {
+    expect(storedErrorText('/me/likes: empty response (status 502)')).toBe('empty response (status 502)');
   });
 
-  test('credentials are redacted', () => {
-    const out = storedErrorText('failed with Authorization: Bearer abc.def.ghi and refresh_token=r-123 and OAuth 2-xyz');
-    expect(out).not.toMatch(/abc\.def\.ghi|r-123|2-xyz/);
+  test.each([
+    // database and network text naming a host or address
+    "Can't reach database server at `tracktoolkit-pg.postgres.database.azure.com:5432`",
+    "Can't reach database​server at `host:5432`",
+    '\nInvalid `prisma.user.update()` invocation:\n\nAn operation failed',
+    'getaddrinfo ENOTFOUND tracktoolkit-pg.postgres.database.azure.com',
+    'connect ECONNREFUSED 10.0.0.5:5432',
+    'postgresql://admin:hunter2@db.example:5432/app refused',
+    'redis://default:pw@localhost:6379 down',
+    // credentials in every shape the reviews found
+    'authToken=abc123',
+    '{"accessToken":"abc123"}',
+    'apiKey: abc123',
+    'clientSecret=abc123',
+    'AccountKey=abc123;',
+    'password: "my secret pass"',
+    'Cookie: tt_session=s%3Aabc.sig',
+    'Authorization: Basic dXNlcjpwYXNz',
+    'Bearer abcdef',
+    'failed with session abc',
+    // links, emails, signed parameters
+    '403 from https://cf-media.sndcdn.com/abc.mp3?Policy=xyz&Signature=sig',
+    '403 cf-media.sndcdn.com/a.mp3?Policy=pp',
+    'see page#Signature=abc',
+    'X-Amz-Credential=AKIAEXAMPLE',
+    'no account for someone@example.com',
+    // too long to be a plain sentence
+    'x'.repeat(201),
+    // the substring test over-withholds, which is the safe direction
+    'monkey: x failed',
+  ])('withholds %s', (text) => {
+    expect(storedErrorText(text)).toBe(W);
   });
 
-  test('an email becomes [email]', () => {
-    expect(storedErrorText('no account for someone@example.com')).toBe('no account for [email]');
-  });
-
-  test('a link keeps only its host', () => {
-    const out = storedErrorText('403 from https://cf-media.sndcdn.com/abc.mp3?Policy=xyz&Signature=sig&Key-Pair-Id=k');
-    expect(out).toBe('403 from https://cf-media.sndcdn.com/…');
-  });
-
-  test('control characters cannot split or hide text', () => {
+  test('control characters become spaces before the check', () => {
     expect(storedErrorText('line one\r\nline\u0000two​')).toBe('line one line two');
   });
 
-  test('length is capped', () => {
-    const out = storedErrorText('x'.repeat(5000));
-    expect(out.length).toBe(STORED_ERROR_MAX);
-  });
-
-  test('is idempotent, so old rows can be cleaned on the way out', () => {
-    for (const text of [
-      'token=abc https://a.example/x?y=1 a@b.co Bearer q',
-      'x'.repeat(5000),
-      "Can't reach database server",
-      'Unlike failed',
-    ]) {
+  test('is idempotent, including on long and odd input', () => {
+    const inputs = [
+      W, 'Unlike failed', 'x'.repeat(5000), `${'x'.repeat(288)} Bearer abcdef tail`,
+      'HTTPS://abc.example.com', 'API request failed: 403', 'a'.repeat(200),
+    ];
+    for (let i = 0; i < 2000; i += 1) {
+      inputs.push(Array.from({ length: 1 + (i % 260) }, (_, j) => ' a.:=/@​kK9'[(i * 7 + j * 13) % 14]).join(''));
+    }
+    for (const text of inputs) {
       const once = storedErrorText(text);
       expect(storedErrorText(once)).toBe(once);
     }
   });
 
-  test.each([null, undefined, 42, {}, '', '   '])('%p is null', (value) => {
-    expect(storedErrorText(value)).toBeNull();
-  });
-  test.each([
-    'monkey: x failed',
-    'turkey=1',
-    'Remix (P2025 edit) failed',
-    'Invalid P1234 title',
-    'prismatic fail',
-  ])('ordinary text is not mangled: %s', (text) => {
-    expect(storedErrorText(text)).toBe(text);
-  });
-
-  test('a bare "key:" is still treated as a secret (ambiguous, so redacted)', () => {
-    expect(storedErrorText('key: abc123')).not.toContain('abc123');
-  });
-
-  test('a secret after an underscore is still redacted', () => {
-    expect(storedErrorText('x_token=abc123 failed')).not.toContain('abc123');
-  });
-
-  test('a schemeless signed link loses its signature', () => {
-    const out = storedErrorText('403 cf-media.sndcdn.com/a.mp3?Policy=pp&Signature=ss&Key-Pair-Id=kk');
-    expect(out).not.toMatch(/pp|ss|kk/);
-  });
-
-  test('long hostile input is cut before the regexes run', () => {
+  test('hostile length returns at once', () => {
     const started = Date.now();
     storedErrorText('a'.repeat(200000));
     storedErrorText('a@a.'.repeat(50000));
-    expect(Date.now() - started).toBeLessThan(500);
+    expect(Date.now() - started).toBeLessThan(200);
   });
 
-  test('a Prisma code cut by the cap stays stable', () => {
-    const text = `${'x'.repeat(295)} P12345 more`;
-    const once = storedErrorText(text);
-    expect(storedErrorText(once)).toBe(once);
+  test.each([null, undefined, 42, {}, [], new String('x'), '', '   '])('%p is null', (value) => {
+    expect(storedErrorText(value)).toBeNull();
+  });
+});
+
+describe('cleanLogMetadata', () => {
+  test('cleans reason and keeps the rest', () => {
+    expect(cleanLogMetadata({ site: 'droploud', reason: 'failed for a@b.co', trackIds: [1] }))
+      .toEqual({ site: 'droploud', reason: W, trackIds: [1] });
+    expect(cleanLogMetadata({ reason: 'Auto-Allow is off' })).toEqual({ reason: 'Auto-Allow is off' });
+  });
+
+  test('drops an empty reason and leaves other shapes alone', () => {
+    expect(cleanLogMetadata({ reason: '', a: 1 })).toEqual({ a: 1 });
+    expect(cleanLogMetadata(null)).toBeNull();
+    expect(cleanLogMetadata([1])).toEqual([1]);
+    const plain = { a: 1 };
+    expect(cleanLogMetadata(plain)).toBe(plain);
   });
 });

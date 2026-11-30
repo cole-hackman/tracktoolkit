@@ -2,7 +2,7 @@ import express from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
-import { safeError, storedErrorText } from '../lib/safe-error.js';
+import { safeError, storedErrorText, cleanLogMetadata } from '../lib/safe-error.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import {
@@ -600,7 +600,7 @@ router.get('/operations', authenticateUser, adminAuth, async (req, res) => {
       errorMessage: storedErrorText(log.errorMessage),
       clientInfo: log.clientInfo,
       createdAt: log.createdAt.toISOString(),
-      metadata: log.metadata,
+      metadata: cleanLogMetadata(log.metadata),
     }));
 
     res.json({ operations });

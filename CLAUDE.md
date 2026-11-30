@@ -1484,20 +1484,22 @@ What is kept of the error instead:
   attempt, or the item's fixed text when nothing was thrown. That is
   unchanged from before. Sort Likes unlike, transfer-track and the merge's
   `deleteErrors` have never written one. **Every write goes through
-  `storedErrorText`** (`server/lib/safe-error.js`), in `logOperation`: the
-  logger's secret patterns, a database error stored as "Database error", an
-  email as `[email]`, a link cut to its host, control characters removed, 300
-  characters at most. Fixed text ("API request failed: 403", "Unlike failed")
-  passes unchanged. The column is read back in `GET /api/auth/export`, the
-  admin Operations list and the admin Downloads events (`reason`, which also
-  carries a gate's extension-supplied reason, itself cleaned when written), and
-  each passes it through `storedErrorText` again (idempotent), so rows written
-  before it are cleaned on the way out without a migration. The admin
+  `storedErrorText`** (`server/lib/safe-error.js`), in `logOperation`, and
+  it is an allowlist, like `safeErrorBrief`: the SoundCloud client's own fixed
+  messages, or a plain sentence of at most 200 characters (letters, digits,
+  spaces, `. , ' ( ) ! ? : ; -`) with no credential word and no host or
+  address shape, are kept; anything else is stored as "Error details
+  withheld". Two rounds of review found a new secret shape each time a
+  redaction pattern list was tried, which is why it is not one. A gate's
+  extension-supplied `metadata.reason` goes through it too. The export, the
+  admin Operations list (`errorMessage` and `metadata.reason`) and the admin
+  Downloads events pass both through it again on the way out (idempotent),
+  so rows written before it are cleaned without a migration. The admin
   Operations search still matches the stored text, so it can find a substring
   of an older raw row.
 
 Other log lines use `safeError` or the raw message. The logger's own redaction
-(`SECRET_PATTERNS` in `redact.js`, used by `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value
+(`sanitizeString` in `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value
 after a secret-looking key (`token=`, `"access_token":"…"`, `password: …`)
 and a `code=` in a query string. An email, a link with no such key or a
 database host still pass.

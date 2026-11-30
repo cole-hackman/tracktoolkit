@@ -1807,7 +1807,7 @@ router.post('/downloads/gate-results', authenticateUser, requireCanDownload, val
           via: 'extension',
           ...(result.title ? { title: result.title } : {}),
           ...(result.artist ? { artist: result.artist } : {}),
-          ...(storedErrorText(result.reason) ? { reason: storedErrorText(result.reason) } : {}),
+          ...(result.reason && storedErrorText(result.reason) ? { reason: storedErrorText(result.reason) } : {}),
           ...(Array.isArray(result.actions) && result.actions.length ? { actions: result.actions } : {}),
         },
       });

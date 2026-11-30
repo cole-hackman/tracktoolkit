@@ -76,10 +76,10 @@ describe('logOperation contract', () => {
       status: 'error',
       errorMessage: "Can't reach database server at `db.internal:5432`",
     });
-    expect(lastWrite().errorMessage).toBe('Database error');
+    expect(lastWrite().errorMessage).toBe('Error details withheld');
     await logOperation({ userId: 'u1', action: 'bulk-unlike', status: 'error', errorMessage: 'API request failed: 403' });
     expect(lastWrite().errorMessage).toBe('API request failed: 403');
     await logOperation({ userId: 'u1', action: 'merge', status: 'error', errorMessage: 'mail a@b.co via https://x.example/p?token=z' });
-    expect(lastWrite().errorMessage).toBe('mail [email] via https://x.example/…');
+    expect(lastWrite().errorMessage).toBe('Error details withheld');
   });
 });

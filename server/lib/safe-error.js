@@ -1,5 +1,4 @@
 import logger from './logger.js';
-import { redactSecrets } from './redact.js';
 
 /**
  * Sanitize error objects before logging.
@@ -130,51 +129,62 @@ export function logFailure(what, fields, errors) {
   }
 }
 
-// Text that means a database error, whose message names the host, the port,
-// the database or the query. It is stored as this phrase and nothing else.
-// No bare Prisma code (P2025): a track title can hold one, and only a Prisma
-// message names the host, which always says one of these.
-const DATABASE_TEXT = /\bprisma(?:client)?\b|database server|postgres(?:ql)?:\/\/|connection pool/i;
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-// A link keeps its host and loses the rest: a signed CDN link carries its
-// signature in the path or the query, and a pasted page link can carry a
-// secret token.
-const URL_TEXT = /\bhttps?:\/\/([A-Za-z0-9.-]+)[^\s"'<>]*/gi;
-// A signed link without its scheme still carries its signature in the query.
-const SIGNED_PARAM = /([?&](?:Policy|Signature|Key-Pair-Id|Expires|X-Amz-[A-Za-z-]+|sig|signature|token))=[^&\s"'<>]+/gi;
-// The regexes below are not linear on every input (EMAIL backtracks), so they
-// never see more than this. Real error text is far shorter.
-const INPUT_MAX = 2000;
+// What storedErrorText keeps, beyond the client's own fixed messages: a short
+// plain sentence. No character that a link, an email, a query string, a
+// header, a JSON value, a file path or a SQL fragment needs.
+const PLAIN = /^[A-Za-z0-9 .,'()!?:;-]{1,200}$/;
+// Words that mark a credential or where one lives. A substring test, on
+// purpose: "authToken", "apiKey" and "Unauthorized" all count.
+const SENSITIVE = /token|secret|passw|bearer|cookie|credential|signature|session|auth|key/i;
+// A host or an address, even in otherwise plain text.
+const HOST_SHAPE = /[A-Za-z0-9-]\.[A-Za-z]{2,}|\d+\.\d+\.\d+|\w:\d/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g;
-export const STORED_ERROR_MAX = 300;
+const INPUT_MAX = 2000;
+export const WITHHELD_ERROR_TEXT = 'Error details withheld';
 
 /**
- * Error text as it may be stored in OperationLog.errorMessage, and as it may
- * be shown from there (the account export and the admin console). The stored
- * column is read back by people, so it gets what the log lines get (the
- * logger's secret patterns) (SECRET_PATTERNS in redact.js) plus: a database error becomes "Database error",
- * an email becomes [email], a link keeps only its host, control characters
- * become spaces, and the whole is capped. Fixed messages such as
- * "API request failed: 403" or "Unlike failed" pass through unchanged.
+ * Error text as it may be stored in OperationLog.errorMessage (and a gate's
+ * metadata.reason), and as it may be shown from there: the account export and
+ * the admin console. An allowlist, like safeErrorBrief, not a redaction: two
+ * rounds of review found a new secret shape each time a pattern list was
+ * tried. Kept as written:
+ * - the SoundCloud client's own fixed messages (OWN_MESSAGE above), and
+ * - a short plain sentence: at most 200 characters of letters, digits, spaces
+ *   and . , ' ( ) ! ? : ; - with no credential word, no host or address
+ *   shape. "Unlike failed", "Auto-Allow is off" and "SoundCloud did not
+ *   return a download link." pass.
+ * Anything else is stored as "Error details withheld". The server log still
+ * has the error's safeErrorBrief.
  *
- * Idempotent, so rows written before it existed can be passed through it on
- * the way out. Never throws; anything that is not a non-empty string is null.
+ * Idempotent (the withheld phrase is itself plain), so rows written before
+ * it existed are passed through it on the way out. Never throws; anything
+ * that is not a non-empty string is null.
  */
 export function storedErrorText(text) {
   try {
     if (typeof text !== 'string') return null;
-    const input = text.slice(0, INPUT_MAX);
-    if (DATABASE_TEXT.test(input)) return 'Database error';
-    let out = input.replace(CONTROL, ' ');
-    out = redactSecrets(out);
-    out = out.replace(URL_TEXT, (_, host) => `https://${host}/…`);
-    out = out.replace(SIGNED_PARAM, '$1=***');
-    out = out.replace(EMAIL, '[email]');
-    out = out.replace(/\s+/g, ' ').trim();
-    if (out.length > STORED_ERROR_MAX) out = `${out.slice(0, STORED_ERROR_MAX - 1)}…`;
-    return out === '' ? null : out;
+    const clean = text.slice(0, INPUT_MAX).replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+    if (clean === '') return null;
+    if (OWN_MESSAGE.test(clean)) return clean;
+    const ending = OWN_MESSAGE_ENDING.exec(clean);
+    if (ending) return ending[1];
+    if (PLAIN.test(clean) && !SENSITIVE.test(clean) && !HOST_SHAPE.test(clean)) return clean;
+    return WITHHELD_ERROR_TEXT;
   } catch {
     return null;
   }
+}
+
+/**
+ * An OperationLog row's metadata with its free-text `reason` (a gate's
+ * failure reason from the extension) passed through storedErrorText. Other
+ * keys are returned as they are.
+ */
+export function cleanLogMetadata(metadata) {
+  if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
+  if (!Object.prototype.hasOwnProperty.call(metadata, 'reason')) return metadata;
+  const reason = storedErrorText(metadata.reason);
+  const { reason: _dropped, ...rest } = metadata; // eslint-disable-line no-unused-vars
+  return reason ? { ...rest, reason } : rest;
 }
