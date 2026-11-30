@@ -1,4 +1,5 @@
 import logger from './logger.js';
+import { redactSecrets } from './redact.js';
 
 /**
  * Sanitize error objects before logging.
@@ -126,5 +127,46 @@ export function logFailure(what, fields, errors) {
     logger.warn(what, line);
   } catch {
     // A log line is not worth a failed request.
+  }
+}
+
+// Text that means a database error, whose message names the host, the port,
+// the database or the query. It is stored as this phrase and nothing else.
+const DATABASE_TEXT = /prisma|database server|postgres(?:ql)?:\/\/|connection pool|\bP\d{4}\b/i;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// A link keeps its host and loses the rest: a signed CDN link carries its
+// signature in the path or the query, and a pasted page link can carry a
+// secret token.
+const URL_TEXT = /\bhttps?:\/\/([A-Za-z0-9.-]+)[^\s"'<>]*/gi;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g;
+export const STORED_ERROR_MAX = 300;
+
+/**
+ * Error text as it may be stored in OperationLog.errorMessage, and as it may
+ * be shown from there (the account export and the admin console). The stored
+ * column is read back by people, so it gets what the log lines get (the
+ * logger's secret patterns) (SECRET_PATTERNS in redact.js) plus: a database error becomes "Database error",
+ * an email becomes [email], a link keeps only its host, control characters
+ * become spaces, and the whole is capped. Fixed messages such as
+ * "API request failed: 403" or "Unlike failed" pass through unchanged.
+ *
+ * Idempotent, so rows written before it existed can be passed through it on
+ * the way out. Never throws; anything that is not a non-empty string is null.
+ */
+export function storedErrorText(text) {
+  try {
+    if (typeof text !== 'string') return null;
+    if (DATABASE_TEXT.test(text)) return 'Database error';
+    let out = text.replace(CONTROL, ' ');
+    out = redactSecrets(out);
+    out = out.replace(/(?:token|secret|key|password)=[^&\s]+/gi, '[REDACTED]');
+    out = out.replace(EMAIL, '[email]');
+    out = out.replace(URL_TEXT, (_, host) => `https://${host}/…`);
+    out = out.replace(/\s+/g, ' ').trim();
+    if (out.length > STORED_ERROR_MAX) out = `${out.slice(0, STORED_ERROR_MAX - 1)}…`;
+    return out === '' ? null : out;
+  } catch {
+    return null;
   }
 }

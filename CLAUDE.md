@@ -1483,12 +1483,18 @@ What is kept of the error instead:
   For `/resolve/batch` it is the first failed link's: the message of its last
   attempt, or the item's fixed text when nothing was thrown. That is
   unchanged from before. Sort Likes unlike, transfer-track and the merge's
-  `deleteErrors` have never written one. The column is in
-  `GET /api/auth/export`, so a person can read the raw text of their own runs
-  there.
+  `deleteErrors` have never written one. **Every write goes through
+  `storedErrorText`** (`server/lib/safe-error.js`), in `logOperation`: the
+  logger's secret patterns, a database error stored as "Database error", an
+  email as `[email]`, a link cut to its host, control characters removed, 300
+  characters at most. Fixed text ("API request failed: 403", "Unlike failed")
+  passes unchanged. The column is read back in `GET /api/auth/export` and the
+  admin Operations list, and both pass it through `storedErrorText` again
+  (idempotent), so rows written before it are cleaned on the way out without
+  a migration. The admin search still matches the stored text.
 
 Other log lines use `safeError` or the raw message. The logger's own redaction
-(`sanitizeString` in `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value
+(`SECRET_PATTERNS` in `redact.js`, used by `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value
 after a secret-looking key (`token=`, `"access_token":"…"`, `password: …`)
 and a `code=` in a query string. An email, a link with no such key or a
 database host still pass.

@@ -2,7 +2,7 @@ import express from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
-import { safeError } from '../lib/safe-error.js';
+import { safeError, storedErrorText } from '../lib/safe-error.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import {
@@ -596,7 +596,8 @@ router.get('/operations', authenticateUser, adminAuth, async (req, res) => {
       status: log.status,
       durationMs: log.durationMs,
       errorCode: log.errorCode,
-      errorMessage: log.errorMessage,
+      // Rows written before storedErrorText existed are cleaned on the way out.
+      errorMessage: storedErrorText(log.errorMessage),
       clientInfo: log.clientInfo,
       createdAt: log.createdAt.toISOString(),
       metadata: log.metadata,

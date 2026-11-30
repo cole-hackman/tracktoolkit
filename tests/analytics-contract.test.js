@@ -69,4 +69,17 @@ describe('logOperation contract', () => {
     // contract only promises numbers, which this asserts.
     expect(lastWrite().metadata.trackIds.every(n => typeof n === 'number' && !isNaN(n))).toBe(true);
   });
+  it('stores error text cleaned, not raw', async () => {
+    await logOperation({
+      userId: 'u1',
+      action: 'merge',
+      status: 'error',
+      errorMessage: "Can't reach database server at `db.internal:5432`",
+    });
+    expect(lastWrite().errorMessage).toBe('Database error');
+    await logOperation({ userId: 'u1', action: 'bulk-unlike', status: 'error', errorMessage: 'API request failed: 403' });
+    expect(lastWrite().errorMessage).toBe('API request failed: 403');
+    await logOperation({ userId: 'u1', action: 'merge', status: 'error', errorMessage: 'mail a@b.co via https://x.example/p?token=z' });
+    expect(lastWrite().errorMessage).toBe('mail [email] via https://x.example/…');
+  });
 });

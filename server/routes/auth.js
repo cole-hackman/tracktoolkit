@@ -7,7 +7,7 @@ import { soundcloudClient, signOut, forgetRecentRotation } from '../lib/soundclo
 import { disconnectUser, completeLogin } from '../lib/account-lifecycle.js';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
-import { safeError } from '../lib/safe-error.js';
+import { safeError, storedErrorText } from '../lib/safe-error.js';
 import { logOperation } from '../lib/analytics.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { heavyOperationRateLimiter } from '../middleware/rateLimiter.js';
@@ -453,7 +453,9 @@ router.get('/export', authenticateUser, heavyOperationRateLimiter, async (req, r
       user: { id, soundcloudId, username, displayName, avatarUrl, createdAt, lastLoginAt },
       // Expiry only — see the invariant above.
       token: token ? { expiresAt: token.expiresAt } : null,
-      operationLogs,
+      // errorMessage passes through storedErrorText, which rows written before
+      // it existed did not; it is idempotent, so newer rows are unchanged.
+      operationLogs: operationLogs.map((log) => ({ ...log, errorMessage: storedErrorText(log.errorMessage) })),
       growthActions,
       feedback,
       rebrandVotes,
