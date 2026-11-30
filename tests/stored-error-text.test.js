@@ -18,6 +18,11 @@ describe('storedErrorText', () => {
     'Error opening a TLS connection: bad certificate for db host',
     'Remix (P2025 edit) failed',
     'Track Prisma - Lights blocked',
+    'upstream_error',
+    'invalid_redirect_target',
+    'timeout',
+    'Invalid track id: expected a positive integer',
+    'Followed user not found',
   ])('keeps %s', (text) => {
     expect(storedErrorText(text)).toBe(text);
   });
@@ -56,6 +61,17 @@ describe('storedErrorText', () => {
     'x'.repeat(201),
     // the substring test over-withholds, which is the safe direction
     'monkey: x failed',
+    // found by the third review
+    'to\u200bken is abc123',
+    'a\u0000uth failed',
+    "Can't reach database server at tracktoolkit-pg port 5432",
+    'getaddrinfo ENOTFOUND tracktoolkit-pg',
+    'connect ECONNREFUSED 10 0 0 5 port 5432',
+    'fe80::1 unreachable',
+    '::1 refused',
+    'Invalid value 2-290059-123456789-AbCdEfGhIjKlMnOp',
+    'client 7f3a9b2c4d5e6f708192a3b4c5d6e7f8 rejected',
+    'eyJhbGciOiJIUzI1NiJ9',
   ])('withholds %s', (text) => {
     expect(storedErrorText(text)).toBe(W);
   });

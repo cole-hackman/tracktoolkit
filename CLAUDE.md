@@ -1494,9 +1494,11 @@ What is kept of the error instead:
   extension-supplied `metadata.reason` goes through it too. The export, the
   admin Operations list (`errorMessage` and `metadata.reason`) and the admin
   Downloads events pass both through it again on the way out (idempotent),
-  so rows written before it are cleaned without a migration. The admin
-  Operations search still matches the stored text, so it can find a substring
-  of an older raw row.
+  so rows written before it are cleaned without a migration. The raw text of
+  older rows stays in Postgres until the 365-day purge, which is why the admin
+  Operations search no longer looks in `errorMessage` (it would let a withheld
+  value be confirmed one guess at a time): it searches user, SoundCloud id and
+  error code.
 
 Other log lines use `safeError` or the raw message. The logger's own redaction
 (`sanitizeString` in `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value

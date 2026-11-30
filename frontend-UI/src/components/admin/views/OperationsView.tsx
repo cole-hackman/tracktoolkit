@@ -83,12 +83,12 @@ export function OperationsView({ period, enabled, filter, onFilterChange }: Prop
       >
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 pb-3 sm:px-5">
           <label className="relative flex-1 basis-56">
-            <span className="sr-only">Search by user, SoundCloud id, error code or message</span>
+            <span className="sr-only">Search by user, SoundCloud id or error code</span>
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <TextField
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="User, SoundCloud id, error code or message…"
+              placeholder="User, SoundCloud id or error code…"
               className="w-full pl-8 pr-8"
             />
             {searchInput && (

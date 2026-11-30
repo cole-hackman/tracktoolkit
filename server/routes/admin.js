@@ -562,7 +562,8 @@ router.get('/operations', authenticateUser, adminAuth, async (req, res) => {
         { user: { username: { contains: searchFilter, mode: 'insensitive' } } },
         { user: { displayName: { contains: searchFilter, mode: 'insensitive' } } },
         { errorCode: { contains: searchFilter, mode: 'insensitive' } },
-        { errorMessage: { contains: searchFilter, mode: 'insensitive' } },
+        // Not errorMessage: older rows hold raw text that the list shows
+        // withheld, and a search would let it be probed one guess at a time.
       ];
       if (isNum) {
         where.OR.push({ soundcloudId: searchNum });

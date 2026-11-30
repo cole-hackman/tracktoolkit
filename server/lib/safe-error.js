@@ -135,11 +135,21 @@ export function logFailure(what, fields, errors) {
 const PLAIN = /^[A-Za-z0-9 .,'()!?:;-]{1,200}$/;
 // Words that mark a credential or where one lives. A substring test, on
 // purpose: "authToken", "apiKey" and "Unauthorized" all count.
-const SENSITIVE = /token|secret|passw|bearer|cookie|credential|signature|session|auth|key/i;
+// It runs on the letters alone, so a space or a stray character cannot split
+// a word past it ("to ken", "a\u0000uth"). Network words name a host.
+const SENSITIVE = /token|secret|passw|bearer|cookie|credential|signature|session|auth|key|database|getaddrinfo|enotfound|econnrefused|etimedout/i;
 // A host or an address, even in otherwise plain text.
-const HOST_SHAPE = /[A-Za-z0-9-]\.[A-Za-z]{2,}|\d+\.\d+\.\d+|\w:\d/;
+// Also an IPv6 "::", digits spaced like an address ("10 0 0 5") and a port.
+const HOST_SHAPE = /[A-Za-z0-9-]\.[A-Za-z]{2,}|\d+\.\d+\.\d+|\w:\d|::|\d+ \d+ \d+|\bport \d/i;
+// A long run that mixes letters and digits reads as a key, a token or an id
+// someone pasted; so does any single run of 24 or more.
+const OPAQUE = /(?=[A-Za-z0-9-]{16,})(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9-]{16,}|[A-Za-z0-9]{24,}/;
+// A lower-case reason code ("upstream_error", "invalid_redirect_target").
+const REASON_CODE = /^[a-z]+(?:_[a-z]+){0,4}$/;
+// Characters that carry nothing and only hide what is around them.
+const INVISIBLE = /[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]+/g;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 const INPUT_MAX = 2000;
 export const WITHHELD_ERROR_TEXT = 'Error details withheld';
 
@@ -150,10 +160,13 @@ export const WITHHELD_ERROR_TEXT = 'Error details withheld';
  * rounds of review found a new secret shape each time a pattern list was
  * tried. Kept as written:
  * - the SoundCloud client's own fixed messages (OWN_MESSAGE above), and
+ * - a lower-case reason code ("upstream_error"), and
  * - a short plain sentence: at most 200 characters of letters, digits, spaces
- *   and . , ' ( ) ! ? : ; - with no credential word, no host or address
- *   shape. "Unlike failed", "Auto-Allow is off" and "SoundCloud did not
- *   return a download link." pass.
+ *   and . , ' ( ) ! ? : ; - with no credential or network word (checked on
+ *   the letters alone), no host, address or port shape, and no long opaque
+ *   run. "Unlike failed", "Auto-Allow is off" and "SoundCloud did not
+ *   return a download link." pass. A name or an email spelled out in words
+ *   ("cole hackman gmail com") cannot be told from a sentence and passes.
  * Anything else is stored as "Error details withheld". The server log still
  * has the error's safeErrorBrief.
  *
@@ -164,12 +177,18 @@ export const WITHHELD_ERROR_TEXT = 'Error details withheld';
 export function storedErrorText(text) {
   try {
     if (typeof text !== 'string') return null;
-    const clean = text.slice(0, INPUT_MAX).replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+    const clean = text.slice(0, INPUT_MAX).replace(INVISIBLE, '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
     if (clean === '') return null;
     if (OWN_MESSAGE.test(clean)) return clean;
     const ending = OWN_MESSAGE_ENDING.exec(clean);
     if (ending) return ending[1];
-    if (PLAIN.test(clean) && !SENSITIVE.test(clean) && !HOST_SHAPE.test(clean)) return clean;
+    if (clean.length <= 40 && REASON_CODE.test(clean)) return clean;
+    if (
+      PLAIN.test(clean)
+      && !SENSITIVE.test(clean.replace(/[^A-Za-z]/g, ''))
+      && !HOST_SHAPE.test(clean)
+      && !OPAQUE.test(clean)
+    ) return clean;
     return WITHHELD_ERROR_TEXT;
   } catch {
     return null;
