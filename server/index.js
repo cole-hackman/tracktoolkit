@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { fileURLToPath } from 'url';
@@ -25,6 +24,7 @@ import { mountStaticSite } from './lib/static-site.js';
 import { RETIRED_PATH_ALIASES } from './lib/retired-paths.js';
 import logger from './lib/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { createCorsPolicy } from './middleware/cors-policy.js';
 import { createScMetrics } from './lib/token-context.js';
 import { createHealthHandler } from './lib/build-info.js';
 
@@ -58,45 +58,7 @@ app.use(securityHeaders);
 app.use(preventKeyLeakage);
 
 // Middleware
-const allowedOrigins = (
-  process.env.APP_URLS ||
-  [process.env.APP_URL, 'http://localhost:5173', 'http://localhost:4173']
-    .filter(Boolean)
-    .join(',')
-)
-  .split(',')
-  .map(o => o.trim())
-  .filter(Boolean);
-
-// Also allow by hostname to be resilient to protocol/canonical differences
-const allowedHostnames = allowedOrigins
-  .map((o) => {
-    try { return new URL(o).hostname; } catch { return null; }
-  })
-  .filter(Boolean);
-
-// Chrome extension credentialed fetches send Origin: chrome-extension://<id>
-const chromeExtensionOrigins = (process.env.CHROME_EXTENSION_IDS || '')
-  .split(',')
-  .map((id) => id.trim())
-  .filter(Boolean)
-  .map((id) => `chrome-extension://${id}`);
-
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    try {
-      const u = new URL(origin);
-      const host = u.hostname;
-      if (host === 'localhost') return callback(null, true);
-      if (chromeExtensionOrigins.includes(origin)) return callback(null, origin);
-      if (allowedOrigins.includes(origin)) return callback(null, true);
-      if (allowedHostnames.includes(host)) return callback(null, true);
-    } catch {}
-    return callback(new Error('Not allowed by CORS'));
-  },
-  credentials: true
-}));
+app.use(createCorsPolicy());
 
 // Response compression
 app.use(compression());
