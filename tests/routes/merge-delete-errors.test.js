@@ -75,7 +75,10 @@ let warned;
 
 beforeEach(() => {
   getPlaylistWithTracks.mockReset().mockImplementation(async (_a, _r, id) => playlists[id]);
-  addTracksToPlaylist.mockReset().mockResolvedValue({ id: TARGET });
+  addTracksToPlaylist.mockReset().mockImplementation(async (_a, _r, id, ids) => {
+    playlists[id] = { ...playlists[id], track_count: ids.length, tracks: ids.map((t) => ({ id: t, streamable: true })) };
+    return { id };
+  });
   deletePlaylist.mockReset().mockImplementation(async (_a, _r, id) => {
     if (id === 2) {
       throw Object.assign(new Error("Can't reach database server at `db.internal:5432`"), { code: 'P1001' });

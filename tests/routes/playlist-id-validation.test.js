@@ -166,6 +166,14 @@ describe('POST /api/playlists/merge — targetPlaylistId', () => {
   });
 
   test('deleteAfterMerge with string ids deletes the sources as numbers and never the target', async () => {
+    // Merge & Delete reads the target back, so it has to hold what was written.
+    addTracksToPlaylist.mockImplementation(async (at, rt, id, ids) => {
+      const base = getPlaylistWithTracks.getMockImplementation();
+      getPlaylistWithTracks.mockImplementation(async (a, r, readId) => (readId === id
+        ? { id, title: 'ok', track_count: ids.length, tracks: ids.map((t) => ({ id: t })) }
+        : base(a, r, readId)));
+      return { id };
+    });
     const res = await request(app).post('/api/playlists/merge')
       .send({ sourcePlaylistIds: ['2', '3'], targetPlaylistId: '1', deleteAfterMerge: true });
 
