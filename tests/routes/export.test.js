@@ -363,3 +363,23 @@ describe('GET /api/auth/export — response shape', () => {
     });
   });
 });
+
+describe('GET /api/auth/export — operation log error text', () => {
+  test('an old row with raw database text is cleaned on the way out', async () => {
+    operationLogFindMany.mockResolvedValueOnce([
+      { id: 'op-raw', userId: 'user-a', action: 'merge', errorMessage: "Can't reach database server at `tracktoolkit-pg.postgres.database.azure.com:5432`" },
+      { id: 'op-fixed', userId: 'user-a', action: 'bulk-unlike', errorMessage: 'API request failed: 403' },
+      { id: 'op-none', userId: 'user-a', action: 'merge', errorMessage: null },
+      { id: 'op-gate', userId: 'user-a', action: 'gate-download', errorMessage: null, metadata: { site: 'droploud', reason: 'failed for dj@example.org' } },
+    ]);
+    const res = await request(app).get('/api/auth/export');
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(res.body.operationLogs.map((log) => [log.id, log]));
+    expect(byId['op-raw'].errorMessage).toBe('Error details withheld');
+    expect(byId['op-fixed'].errorMessage).toBe('API request failed: 403');
+    expect(byId['op-none'].errorMessage).toBeNull();
+    expect(byId['op-gate'].metadata).toEqual({ site: 'droploud', reason: 'Error details withheld' });
+    expect(JSON.stringify(res.body)).not.toContain('dj@example.org');
+    expect(JSON.stringify(res.body)).not.toContain('azure.com');
+  });
+});

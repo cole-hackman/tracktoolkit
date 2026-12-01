@@ -32,7 +32,7 @@ import {
   invalidateUserCollections,
   invalidatePlaylistState,
 } from '../lib/social-cache.js';
-import { safeError, safeErrorBrief, logFailure, rawErrorMessage } from '../lib/safe-error.js';
+import { safeError, safeErrorBrief, logFailure, rawErrorMessage, storedErrorText } from '../lib/safe-error.js';
 import { GATE_ACTION_NAME, gateResultKey } from '../lib/gate-results.js';
 import { downloadTrackIdFromUrl, isAllowedDownloadRedirectTarget, isAllowedDownloadUrl } from '../lib/download-utils.js';
 import { cursorEndpoint, InvalidCursorError } from '../lib/sc-cursor.js';
@@ -1807,7 +1807,7 @@ router.post('/downloads/gate-results', authenticateUser, requireCanDownload, val
           via: 'extension',
           ...(result.title ? { title: result.title } : {}),
           ...(result.artist ? { artist: result.artist } : {}),
-          ...(result.reason ? { reason: result.reason } : {}),
+          ...(result.reason && storedErrorText(result.reason) ? { reason: storedErrorText(result.reason) } : {}),
           ...(Array.isArray(result.actions) && result.actions.length ? { actions: result.actions } : {}),
         },
       });

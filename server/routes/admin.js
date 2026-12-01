@@ -2,7 +2,7 @@ import express from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
-import { safeError } from '../lib/safe-error.js';
+import { safeError, storedErrorText, cleanLogMetadata } from '../lib/safe-error.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import {
@@ -562,7 +562,8 @@ router.get('/operations', authenticateUser, adminAuth, async (req, res) => {
         { user: { username: { contains: searchFilter, mode: 'insensitive' } } },
         { user: { displayName: { contains: searchFilter, mode: 'insensitive' } } },
         { errorCode: { contains: searchFilter, mode: 'insensitive' } },
-        { errorMessage: { contains: searchFilter, mode: 'insensitive' } },
+        // Not errorMessage: older rows hold raw text that the list shows
+        // withheld, and a search would let it be probed one guess at a time.
       ];
       if (isNum) {
         where.OR.push({ soundcloudId: searchNum });
@@ -596,10 +597,11 @@ router.get('/operations', authenticateUser, adminAuth, async (req, res) => {
       status: log.status,
       durationMs: log.durationMs,
       errorCode: log.errorCode,
-      errorMessage: log.errorMessage,
+      // Rows written before storedErrorText existed are cleaned on the way out.
+      errorMessage: storedErrorText(log.errorMessage),
       clientInfo: log.clientInfo,
       createdAt: log.createdAt.toISOString(),
-      metadata: log.metadata,
+      metadata: cleanLogMetadata(log.metadata),
     }));
 
     res.json({ operations });
@@ -1813,7 +1815,9 @@ router.get('/downloads/events', authenticateUser, adminAuth, async (req, res) =>
         artist: r.artist ?? null,
         channel: r.channel,
         via: r.via,
-        reason: r.reason ?? null,
+        // Gate reasons are the extension's free text and errorMessage rows can
+        // predate storedErrorText, so both are cleaned on the way out.
+        reason: storedErrorText(r.reason),
         user: { id: r.user_id, username: r.username, displayName: r.display_name },
       })),
       total: Number(countRows[0]?.total ?? 0),

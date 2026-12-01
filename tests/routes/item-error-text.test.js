@@ -11,7 +11,7 @@ import request from 'supertest';
  * server log gets one line per run that had a failure, describing the first
  * one by name, code, status and (for the client's own fixed messages only)
  * message: see `safeErrorBrief`. The operation log's errorMessage keeps the
- * first raw message when no item succeeded, as before.
+ * first message when no item succeeded, cleaned by `storedErrorText`.
  */
 
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;

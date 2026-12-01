@@ -1490,9 +1490,22 @@ What is kept of the error instead:
   For `/resolve/batch` it is the first failed link's: the message of its last
   attempt, or the item's fixed text when nothing was thrown. That is
   unchanged from before. Sort Likes unlike, transfer-track and the merge's
-  `deleteErrors` have never written one. The column is in
-  `GET /api/auth/export`, so a person can read the raw text of their own runs
-  there.
+  `deleteErrors` have never written one. **Every write goes through
+  `storedErrorText`** (`server/lib/safe-error.js`), in `logOperation`, and
+  it is an allowlist, like `safeErrorBrief`: the SoundCloud client's own fixed
+  messages, or a plain sentence of at most 200 characters (letters, digits,
+  spaces, `. , ' ( ) ! ? : ; -`) with no credential word and no host or
+  address shape, are kept; anything else is stored as "Error details
+  withheld". Two rounds of review found a new secret shape each time a
+  redaction pattern list was tried, which is why it is not one. A gate's
+  extension-supplied `metadata.reason` goes through it too. The export, the
+  admin Operations list (`errorMessage` and `metadata.reason`) and the admin
+  Downloads events pass both through it again on the way out (idempotent),
+  so rows written before it are cleaned without a migration. The raw text of
+  older rows stays in Postgres until the 365-day purge, which is why the admin
+  Operations search no longer looks in `errorMessage` (it would let a withheld
+  value be confirmed one guess at a time): it searches user, SoundCloud id and
+  error code.
 
 Other log lines use `safeError` or the raw message. The logger's own redaction
 (`sanitizeString` in `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value
