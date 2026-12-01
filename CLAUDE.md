@@ -48,9 +48,15 @@ dependency list. What they do not tell you:
   MIGRATION.md, ANALYSIS.md, DATA-COLLECTION.md, NOTES.md, TERMS-CHECK.md,
   DESIGN-SYSTEM.md (page structure, results, picker and search rules for
   every tool page) and TOOL-CONSOLIDATION.md.
-- `server/routes/` is **six** files, not one: `api.js`, `growth.js`,
+- `server/routes/` is **seven** files, not one: `api.js`, `growth.js`,
   `admin.js`, `auth.js`, `feedback.js` (which also holds the retired rebrand
-  vote) and `stats.js` (the public README-badge figures).
+  vote), `stats.js` (the public README-badge figures) and `experiments.js`
+  (the exposure route).
+- `server/lib/flags.js` — the one place a feature flag or experiment is
+  defined, and the pure decision for a user. `server/lib/experiments.js`
+  records exposures and builds the readout. `docs/experiments/` holds each
+  experiment's pre-registration and the staged-rollout runbook. See Flags &
+  experiments under API Endpoints.
 - `server/lib/pacing.js` — shared `sleep()` + `SC_WRITE_PACING_MS` (300ms), the
   single source for write pacing.
 - `server/lib/auth-cache.js` — 30s memo of user + **decrypted** tokens (see
@@ -98,6 +104,19 @@ the session lifetime is enforced **inside the signed payload** (`iat` +
 cookie's own `maxAge`. Token refresh happens on a 401 inside
 `soundcloud-client.js` — read Account lifecycle below before touching it.
 
+**The post-login redirect target is allowlisted.** `/login` remembers where
+the user came from in the short-lived `app_url` cookie (it exists for dev
+ports, and the privacy page lists it), and `/callback` redirects to
+`${app_url}/dashboard` or `${app_url}/login?error=…`. Origin, Referer and the
+cookie are all client-controlled, so every write and every read goes through
+`safeAppOrigin()`: the parsed origin survives only if it exactly equals
+`APP_URL` or an entry of `APP_URLS` (trimmed, trailing slash dropped, never a
+prefix match); anything else, including a forged cookie and the catch block,
+lands on `APP_URL`. `post_login_path` is re-checked on the callback with
+`safePostLoginPath`, which refuses `//`, `..` and any backslash (`/\evil`
+reads as `//evil` in a browser). `tests/routes/auth-callback.test.js` pins
+all four callback branches.
+
 ### Cookie Configuration
 
 The cookie is **host-only**: `createSessionCookieOptions()` in
@@ -127,7 +146,14 @@ built when it was `None`. Both stay:
    empty `req.body`, so every mutating route's validator fails closed. **Do not
    add `express.urlencoded()`** without revisiting `docs/SECURITY.md`.
 
-Regression tests: `tests/routes/origin.test.js`, `tests/routes/feedback-authz.test.js`.
+Ahead of both, `createCorsPolicy` (`server/middleware/cors-policy.js`, mounted in
+`server/index.js` before every route) answers **403** `{ error: 'Origin
+not allowed' }` to any request, any method, whose `Origin` is present and not
+allowed. It used to hand `cors` an Error, which became a 500 and an
+"Unhandled error" log line per foreign probe.
+
+Regression tests: `tests/routes/origin.test.js`, `tests/routes/feedback-authz.test.js`,
+`tests/routes/cors-policy.test.js`.
 
 Known limitation: there is no server-side session revocation list. Logout clears
 the cookie, but a previously exfiltrated cookie stays valid until its `iat` TTL
@@ -137,7 +163,7 @@ expires.
 
 ## Data Model
 
-The schema (`prisma/schema.prisma`) has **18 models**, not two:
+The schema (`prisma/schema.prisma`) has **19 models**, not two:
 
 | Model | Purpose |
 |-------|---------|
@@ -147,13 +173,14 @@ The schema (`prisma/schema.prisma`) has **18 models**, not two:
 | `Track` / `Playlist` | Harvested music catalog (populated opportunistically from resolved/browsed content) |
 | `GrowthAction` | Follow/like actions taken by the growth suite, plus follow-back outcomes |
 | `Feedback` | In-app feedback form submissions — login-required, stored only here (no email, no webhook). `messageHash` (sha256 of the normalized message) backs a 24-hour per-user duplicate check; `status` is `new\|seen\|done\|spam` and `adminNote` is admin-only |
+| `ExperimentExposure` | One row per (user, experiment): the arm the account was assigned, written the first time it could see a difference. `@@unique([userId, experimentKey])` is what makes it once-only. Kept while the account exists and deleted with it, like `OperationLog`; in the export |
 | `RebrandVote` | Rebrand name-vote responses — the vote is closed, rows retained read-only (`@@unique([userId, campaignId])`) |
 | `BetaSignup` | The retired SongSwipe beta survey — retained read-only for history |
 | `SurveyResponse` | The retired monetization survey — retained read-only for history |
 | `chat_conversations` / `chat_messages` | AI library chat (owned by `feature/ai-library-chat`; declared here so `prisma db push` does not drop them) |
 | `indexed_likes` / `indexed_playlist_tracks` / `library_snapshots` | Library indexing for that same feature — same db-push caveat |
 | `LibraryCachePage` / `LibraryCacheState` | Persistent tier of the library cache — one row per 200-item page plus a sync-state row. **Not** the same thing as `library_snapshots` above |
-| `Metric` | Counters that must outlive the rows they were computed from. `lifetime_registered_users` and `lifetime_tracks_processed`, each a running total with its own cursor (`…_through`, the createdAt counted up to), all written at the start of every retention run — before any delete in that run. Deliberately **not** per-user, so it is absent from the deletion cascade by design. `lifetime_distinct_users` is the retired predecessor (people who ran an operation); nothing reads it |
+| `Metric` | Counters that must outlive the rows they were computed from. `lifetime_registered_users` and `lifetime_tracks_processed`, each a running total with its own cursor (`…_through`, the createdAt counted up to), all written at the start of every retention run — before any delete in that run. Deliberately **not** per-user, so it is absent from the deletion cascade by design. `lifetime_distinct_users` is the retired predecessor (people who ran an operation); nothing reads it. `experiment_enrolled:<experiment>:<variant>` is the exception to "written by the retention job": `resolveExposure` adds one in the same transaction as each exposure row, so the readout can show how many enrolled accounts have since been deleted |
 
 `User.lastLoginAt` (stamped by the OAuth callback on every login; null on rows
 predating the column, which fall back to `updatedAt`) drives the dormant-account
@@ -202,6 +229,73 @@ total and cursor in one transaction (`accumulateSince` in `lib/retention.js`).
 `POST /api/auth/disconnect` takes **no body**, so the empty-body fail-closed
 CSRF layer has nothing to act on — `rejectUntrustedOrigin` is the whole guard.
 `tests/routes/account-deletion.test.js` asserts a cross-site POST gets 403.
+
+### Flags & experiments (`lib/flags.js`, `lib/experiments.js`, `routes/experiments.js`)
+
+First-party, no SDK, no third-party script. A flag is one entry in `FLAGS`
+(`server/lib/flags.js`): `rollout` (a feature released in stages) or
+`experiment` (a rollout plus a variant split, eligibility and an exposure
+row). Everything ships at 0%.
+
+- **Assignment** is `sha256("<flag>:<SoundCloud id>")` mod 100, so it is the
+  same on every request and deploy, and raising the percent only adds
+  accounts. The variant uses a second hash (`"<flag>:variant:<id>"`); with one
+  hash a 10% rollout would put everyone in the first variant. The unit is the
+  SoundCloud id, not the `users` row: delete and re-register and you keep
+  your arm. **Changing a key, or an experiment's variants or weights,
+  reassigns everybody** — make a new flag instead.
+- **Configuration is App Service settings read on every evaluation**
+  (`FLAG_<KEY>_PERCENT`, `_START`, `_END`, `FLAGS_KILL`,
+  `EXPERIMENT_EXCLUDE_IDS`; see Environment Variables). No deploy, and no
+  database read on the request path. **Every misread fails towards off**: a
+  bad percent is 0, a bad start is no start, a bad end closes enrolment
+  (impossible dates such as February 30th are refused, not rolled over), an
+  `EXPERIMENT_EXCLUDE_IDS` entry that is not an id stops every experiment
+  enrolling, and a `FLAGS_KILL` entry that names no flag kills them all. Each is reported in
+  the boot log (`[flags] …`) and the admin console.
+- **Admins** are never enrolled in an experiment, and have a rollout flag at
+  any percent including 0 (the internal stage). A kill beats both.
+- `/api/auth/me` returns `flags` (rollout flags this account has) and
+  `experiments` (keys worth asking about). Both are a pure decision and both
+  are empty at 0%, so an unflagged user makes no extra request.
+- `POST /api/experiments/exposure` — `authenticateUser,
+  validateExperimentExposure`, body `{ key }`. The page calls it when it is
+  about to render the part that differs and renders the arm it is told; the
+  first call for an eligible account writes the exposure. A new exposure
+  needs: flag on for the account, within 7 days of first login
+  (`users."createdAt"`), and no successful write yet (`WRITE_ACTIONS`).
+  Anyone else, and any failure, is control with nothing written. The row and
+  the arm's `metrics` counter go in one transaction; a `P2002` from a racing
+  request reads the row that won.
+- **Why a table and not an operation-log action:** `logOperation` is
+  fire-and-forget with no uniqueness, so it cannot guarantee once-per-user or
+  that a user who saw the variant is in the data, and an `exposure:*` action
+  would have to be excluded by hand from every aggregate over
+  `operation_logs`, which is also where the metric comes from.
+- **Retention:** exposure rows cascade with the user and nothing ages them
+  out. The 6-day disconnect sweep can delete an enrolled account inside its
+  7-day window; the per-arm counter is how the readout shows that.
+- `GET /api/admin/experiments` lists every flag with the configuration the
+  process is running; `GET /api/admin/experiments/:key/readout` gives, per
+  arm, enrolled / window complete / activated / rate and the guardrails. The
+  test between arms is `null` until the readout is `final`: a valid END has
+  passed, END + 7 days has passed (an account first seen just before END can
+  be enrolled until then), and every window has closed. A run that ended any
+  other way (a kill, percent 0, settings gone) is `stopped` and never shows
+  a test. The same numbers come from the `-- name:
+  readout` SQL in the experiment's document;
+  `tests/routes/experiment-readout.integration.test.js` runs both on a real
+  Postgres (`TT_TEST_DATABASE_URL`, `--runInBand` if the downloads
+  integration suite runs too) and `tests/experiment-docs.test.js` fails if
+  the document's action list drifts from `WRITE_ACTIONS`.
+- **Staged rollouts halt by hand.** There is no background error monitor, so
+  nothing turns a flag off automatically; a rollout flag's `guard` makes the
+  console print its actions' error rate against a threshold
+  (`rolloutGate`). `docs/experiments/staged-rollout-runbook.md`.
+- The first experiment is `guided-first-run` (the dashboard's "Start here"
+  panel, `components/FirstRunGuide.tsx`; `/dashboard/?first-run=preview`
+  shows it to an admin without enrolling them). Its steps name controls on
+  three tool pages; `e2e/first-run.spec.ts` checks those labels still exist.
 
 ### Set → Playlist (`/set-to-playlist`)
 
@@ -410,6 +504,53 @@ All `/growth/*` routes are `authenticateUser`; the write-heavy ones also carry
 `heavyOperationRateLimiter`. Follow caps are enforced server-side (50/24h +
 30-minute session cooldown) regardless of what the client requests.
 
+**The caps follow the SoundCloud account, not the `User` row.**
+`GrowthAction` rows are keyed by `User.id` and cascade away with the account,
+and the next login makes a new `User.id`, so counting the table alone let
+"delete account, log in again" reset both limits. `getGrowthBudget(prisma,
+userId, soundcloudId)` also reads an in-memory ledger in `growth-engine.js`
+(`soundcloudId → timestamps`, pruned to 24 h on every read and write):
+`used24h` is the larger of the two counts and the cooldown runs from the later
+of the two last actions. A follow is recorded the moment SoundCloud accepts
+it, **before** the `growthAction.create`, so a follow whose row write fails
+still counts; a session start and a like start the cooldown only. Both routes
+(`/growth/limits`, `/growth/engage`) and `startEngagementJob` take
+`req.user.soundcloudId`. Two limits, both deliberate: the ledger **resets on
+restart** and is per-process (sound only because the app is pinned to one
+worker), and the durable alternative — a table keyed by an HMAC of the
+SoundCloud id, purged after 24 h — was skipped for privacy, because it would
+keep a per-account database record past account deletion. The ledger outlives
+deletion too, but only in memory, for at most a day, and only this check reads
+it. `tests/routes/growth-limits.test.js` pins delete → re-login → 429.
+
+**What a restart forgets, exactly** (every deploy is one;
+`tests/growth-ledger-restart.test.js`). The rows are the durable half, so an
+account that was not deleted keeps its cap and its cooldown. Gone is what
+only the ledger knew, three things:
+
+1. the budget of an account that deleted itself and logged in again. One
+   fresh 50 per restart, and each one needs its own delete-and-login first:
+   the follows made on the new row are rows again, so a second restart alone
+   gives nothing back;
+2. a follow SoundCloud accepted whose row write failed;
+3. the cooldown of a session in which every follow failed and no like landed
+   (a like writes a row, which keeps it).
+
+No existing table can carry this: every per-user table cascades with the
+account by design (`tests/account-deletion-cascade.test.js`), and `Metric` is
+documented as not per-user. Two ways to close some of it, neither built:
+
+- The HMAC table above (a migration, and a privacy decision). It closes 1.
+  It closes 2 and 3 only if it is written at those moments too (when
+  SoundCloud accepts a follow, before the row write, and at session start),
+  and a write that fails in the same outage that lost the row is still lost.
+- With no schema, refuse follows while the answer is unknowable: a `User`
+  row younger than 24 hours on a process younger than 24 hours, until the
+  earlier of the two is a day old. It closes 1 only. 2 and 3 can happen on an
+  account of any age, where the rows are believed, and stay open. It costs a
+  new user up to a day before their first follow whenever there was a deploy
+  in the last day, which is a product decision.
+
 **Genre focus** (`genre` on `POST /growth/discover`, one of
 `GENRE_FOCUS_SLUGS` in `server/lib/genres.js`; the client list is
 `frontend-UI/src/lib/genres.ts` and `tests/genre-list-parity.test.js` fails if
@@ -495,21 +636,59 @@ sorts on `duration`, `firstSeen` and `lastSeen`, and `format=csv` (the
 current filter set, up to 10,000 rows, no COUNT query). The CSV writer and
 the day-filling helpers (`periodDayCount`, `fillDays`) are shared by
 `/daily` and `/catalog/daily`. `tests/routes/admin-catalog.test.js` covers
-the re-resolve guards and the CSV contract.
+the re-resolve guards, the CSV contract and its formula guard.
 
 **`/feedback/*` and `/feedback-items*` are different tables.** `/feedback/*`
 is the retired SongSwipe beta survey (`BetaSignup`); `/feedback-items*` is the
 live in-app feedback form (`Feedback`). The path spelling is the only thing
 keeping them apart, so do not "tidy" one into the other.
 
-**`/feedback-items.csv` guards against formula injection.** `message` and
-`adminNote` are free text, and Excel / Sheets / LibreOffice execute a cell that
-opens with `=`, `+`, `-`, `@`, tab or CR — so a report reading
-`=HYPERLINK("http://evil...")` would fire when an admin opens the export. Cells
-starting with any of those get a leading apostrophe, and `\r` is in the
-quote-trigger class so a lone carriage return cannot split one report into two
-rows. The older `feedback/beta-emails` export does **not** have this guard yet
-(its fields are far less free-form) — that is a known follow-up.
+**Every CSV export guards the start of each cell against formula injection.** Track titles, artist
+names, feedback messages and admin notes are other people's text, and Excel /
+Sheets / LibreOffice execute a cell that opens with `=`, `+`, `-`, `@`, tab,
+CR or LF — so a title reading `=HYPERLINK("http://evil...")` would fire when an
+admin opens the export. On the server every admin CSV (catalog tracks,
+playlists and artists, downloads tracks, `feedback/beta-emails`,
+`/feedback-items.csv`) goes through `sendCsv` → `csvCell` in
+`routes/admin.js`; do not add a CSV route with its own escape. A **string**
+that a spreadsheet could read as a formula gets a leading apostrophe, and
+`\r` is in the quote-trigger class so a lone carriage return cannot split one
+row into two. Numbers and bigints are never prefixed: they cannot carry a
+formula, and `'-1` would stop a negative count sorting as a number. In the
+browser the same rule is `csvEscape` in `frontend-UI/src/lib/csv.ts`, the one
+definition behind `downloadCsv`, the Export tool's `escapeCsvCell`
+(`lib/export.ts`) and the resolver's CSV (`resolvedRowsToCsv` in
+`lib/resolver/csv.ts`).
+
+"Could read as a formula" is one pattern, `CSV_FORMULA_PREFIX_RE`, written
+out in both files and held identical by `tests/csv-guard-parity.test.js`. It
+matches a leading tab, CR or LF, and otherwise skips what a spreadsheet does
+not show or may trim (spaces of any width, control characters, the common
+zero-width and direction marks, a stray BOM) and then looks for `=`, `+`, `-`, `@` or their
+full-width forms `＝ ＋ － ＠`. The reasons: OWASP's list names the line feed and
+the full-width forms ("may be interpreted as formulas in some locales");
+Google's TRIM help says "Google Sheets trims text input into cells by
+default"; LibreOffice's CSV import has a "Trim spaces" option. Whether Excel
+or a Sheets *import* evaluates ` =1+1` is not established by any
+documentation found, so the leading-space case is defence in depth, not a
+known exploit. The value is never changed, only prefixed, and a trigger that
+is not the first visible character (`a=b`, `re-edit`, `x@y.z`,
+`Artist - Title`) is left alone. Not covered: OWASP notes Excel may drop the
+apostrophe when a CSV is saved and reopened, and suggests a tab prefix
+instead, which would put a tab in the data. Nor is a reader that splits on
+semicolons: `a;=1+1` is one safe cell in a comma file, but split on `;` its
+middle starts with `=` (shown with a CSV parser; not tried in Excel with a
+semicolon list separator). Rarer invisible characters (U+061C, variation
+selectors, tag characters) and other compatibility forms of the operators are
+not matched either. Tests:
+`tests/routes/admin-catalog.test.js`,
+`tests/routes/admin-csv-adversarial.test.js`,
+`tests/routes/admin-feedback.test.js`,
+`frontend-UI/e2e/export-csv.unit.spec.ts`,
+`frontend-UI/e2e/export-csv-adversarial.unit.spec.ts`,
+`frontend-UI/e2e/resolver-csv.unit.spec.ts` and
+`frontend-UI/e2e/link-resolver-export.spec.ts` (clicks Export CSV and reads
+the saved file).
 
 The `PATCH` writes `status` and `adminNote` and nothing else — no admin action
 can rewrite what a user said. An empty patch is refused rather than issued as a
@@ -529,8 +708,9 @@ strip, KPI tiles, activity trend, outcome bar, feature usage/reach, errors),
 **Operations** (the searchable log with an inspector drawer), **Performance**
 (the `readLatency` p95 ranking and write health), **Catalog**, **Feedback**
 (the live in-app inbox) and **Archive** (closed rebrand vote, retired beta
-survey), with **Downloads** between Catalog and Feedback. The active view is
-the URL hash (`/admin#operations`); keys 1–7 switch views. Catalog has its own sub-views
+survey), with **Downloads** and then **Experiments** between Catalog and
+Feedback. The active view is the URL hash (`/admin#operations`); keys 1–8
+switch views. Catalog has its own sub-views
 in the hash (`#catalog/tracks|playlists|artists|health`): the touches
 time-series, genre/access bars that filter, Tracks with optional
 duration/first-seen/last-seen columns and CSV export, Playlists, the Artists
@@ -562,6 +742,14 @@ runs the SQL against a real Postgres when `TT_TEST_DATABASE_URL` points at a
 throwaway database on localhost with `test` in its name (`tests/setup-env.js`
 stops every run otherwise); without it the suite skips.
 
+**Experiments is read-only and takes no period** (`views/ExperimentsView.tsx`,
+`/api/admin/experiments` and `…/:key/readout`): the flag list with the
+settings in force and any that were refused, each rollout flag's gate, and
+one readout panel per experiment. It does not poll. A flag is changed in App
+Service settings, never from the console. Its two tables have nothing
+focusable in them, so `TableShell label=` makes the scroll container a named,
+focusable region (axe `scrollable-region-focusable` at phone widths).
+
 **Feedback is a view, not a panel in Archive.** `views/FeedbackView.tsx` reads
 the four `/api/admin/feedback-items*` routes: status tabs (with counts from
 `/summary`), a type filter, 25-per-page paging with the total, a clamped
@@ -591,9 +779,24 @@ in clears the stamp — but the retention job deletes the row after 6 days.
 **It must call `invalidateCachedAuth`.** `lib/auth-cache.js` memoizes the
 *decrypted* token pair for 30 seconds; without that call a request inside the
 window would keep working against tokens that no longer exist. Same landmine
-as the refresh path. It runs in a `finally` immediately after the token
-delete, so no later failure in the teardown can leave the memo holding
-credentials whose row is already gone.
+as the refresh path. It runs in a `finally` immediately after the teardown's
+transaction, also when that failed (it may have committed all the same), so
+no later failure can leave the memo holding credentials whose row is already
+gone. The one case in which it does not run is a teardown that found another
+login's token row and changed nothing.
+
+**It must stop a running growth job.** An engagement job started by
+`POST /api/growth/engage` holds the decrypted pair in its closure and checks
+only its own cancel flag before each follow or like, so deleting the `Token`
+row does not stop it. `disconnectUser` (manual and revocation paths alike) and
+`DELETE /api/auth/account` both call `cancelEngagementJob` first, before any
+await. The job checks the flag before each follow and like, and passes it to
+`scRequest` as `shouldAbort`, which asks it again before re-sending after a
+401 refresh or a 429 Retry-After backoff. What is not covered: a request
+already on the wire when the cancel lands cannot be recalled, so at most that
+one write completes after the teardown.
+`tests/routes/growth-job-teardown.test.js` pins both routes, and
+`tests/growth-job-429-cancel.test.js` the backoff.
 
 **Revocation is detected, not merely handled — but only when the user comes
 back.** A user revoking the app from SoundCloud's own settings never tells this
@@ -623,7 +826,8 @@ fan-out dashboard read — re-presents a token the first call consumed. Reading
 that as revocation deletes a live user's freshly rotated pair and starts the
 six-day account-deletion clock.
 
-Two things stop it. They are **not** equal partners:
+Three things stop it. They are **not** equal partners — the first is the
+correctness mechanism, the other two cover the cases it cannot see:
 
 - **`_resolveInvalidGrant` is the correctness mechanism.** It re-reads the
   stored pair before believing the error. If the stored refresh token is still
@@ -637,13 +841,133 @@ Two things stop it. They are **not** equal partners:
 - **The rotation memo is an optimisation.** `rememberRotation` /
   `readRecentRotation` keep the last exchange's result for 60s
   (`SC_ROTATION_MEMO_TTL_MS`) keyed by the refresh token it spent, so the
-  second call is answered without a network round trip at all. The in-flight
-  mutex beside it only collapses refreshes that *overlap*; this covers the
+  second call is answered without a network round trip at all. The lane
+  (below) only shares refreshes that *overlap*; this covers the
   sequential case, which is the common one. It holds plaintext tokens, so it
   is dropped by `disconnectUser` and by `DELETE /api/auth/account`, exactly
   like the auth memo. The recovery path deliberately does **not** write it: its
   database read and its return are separated by an await, so a write there
   could land after a disconnect had already forgotten it.
+- **A rotated pair that cannot be saved is held, not dropped.** The exchange
+  spends the old refresh token upstream *before* the save, so a failed
+  `token.update` (P2024 pool timeout, reset connection) left the row on a
+  spent token, and the next request was classified as revoked and torn down.
+  `_persistRefreshedTokens` now retries the save three times
+  (`PERSIST_RETRY_DELAYS_MS`, via `sleep` from `pacing.js`), never on P2025
+  (the row is gone: a disconnect or deletion won). If every attempt fails, the
+  new pair goes into `unsavedRotations` — userId → sha256 of each consumed
+  refresh token plus the plaintext pair, no TTL — and the error is rethrown.
+  A caller presenting a consumed token is served the held pair and the save is
+  tried again (a "resume", in `_refreshOnce`), and `_resolveInvalidGrant`
+  never tears such a token down, nor re-presents a stored token the held pair
+  replaced. The entry is dropped when its pair is saved and by
+  `forgetRecentRotation`, so disconnect, deletion and a login clear it with
+  the memo.
+- **The database decides, not this process.** Three rules, and nothing
+  else, keep the token row and the stamp right:
+  1. **A login is one transaction** (`completeLogin` in
+     `account-lifecycle.js`): upsert the user, which clears `disconnectedAt`,
+     then delete and create the token row. It always makes a NEW row, so the
+     row's `id` names the login it belongs to and survives every rotation.
+  2. **A teardown is one transaction for one token row**
+     (`stampAndDeleteTokens`): set the stamp, look at the token row, delete
+     it only if it is the row the teardown is for, and otherwise undo the
+     stamp. A disconnect is for the row its request was authenticated with
+     (by `id`; the route answers 409 `SIGNED_IN_AGAIN` if another is there).
+     A revocation is for the row it was judged on (by `refresh` ciphertext).
+     No token row at all is not a mismatch: the user is stamped.
+  3. **A save replaces only a token it spent** (`_persistRefreshedTokens`):
+     every attempt reads the row and writes with
+     `updateMany({ where: { userId, refresh: <the ciphertext read> } })`.
+     Gone is P2025; holding this pair already is a save; holding anything
+     else is superseded and left alone; unreadable is retried. The ciphertext
+     works as a version stamp with no schema change: `encrypt()` draws a new
+     nonce and every writer writes `refresh` anew.
+
+  "Has a token row" and "is stamped disconnected" must never both be true:
+  retention deletes a stamped user after six days, tokens or not. Both are
+  written only by 1 and 2. What makes those two hold, each learned by getting
+  it wrong:
+  - **Interactive transactions, run again whole** (`prisma.$retryingTransaction`
+    in `prisma.js`). The array form, `$transaction([a, b])`, went through the
+    client's retry extension, which re-ran each statement of a transaction
+    whose connection was lost as a statement of its own, on a fresh
+    connection, committing by itself: the stamp of a disconnect that had
+    answered 500 landed after the user had signed in again. The extension
+    now never retries a statement inside a transaction (it reads
+    `__internalParams.transaction`, which Prisma does not document), and
+    `$retryingTransaction` runs on the unextended client so that it does not
+    depend on that.
+  - **Safe to run twice, even after a run that committed.** A connection lost
+    during COMMIT is reported like one lost before it. The login is "make the
+    rows right"; the teardown names its row and writes the same stamp.
+  - **The user row is written first in both**, so Postgres queues them on
+    that row's lock. Token row first does not: a login's insert is invisible
+    to a concurrent delete.
+  - **The stamp is cleared in the login's transaction**, not before it (a
+    teardown could stamp again under the new row) and not after (a retention
+    sweep could delete a user stamped more than six days ago before the pair
+    was stored).
+  - Transactions wait up to 30 s for a connection and may run 30 s
+    (`TRANSACTION_OPTIONS`), like the single statements they replaced, not
+    Prisma's 2 s and 5 s.
+- **Only refreshes take turns** (`server/lib/token-lane.js`): one per user
+  at a time, in arrival order, a caller with the same refresh token sharing
+  the one queued or running. That is what keeps one refresh from presenting
+  a token another is in the middle of spending, which SoundCloud answers
+  like a revocation, and it is why a resume of a held pair cannot overlap an
+  exchange. A login, a disconnect and an account deletion do not wait there.
+  They did for a while, with a 15 s bound; once rules 1 to 3 held, the
+  waiting bought nothing and was removed.
+- **In memory**, a save or a resume takes a watch (`persistWatches`) and
+  `forgetRecentRotation` bumps it: if a login, a disconnect or a deletion
+  completed meanwhile, nothing is held, remembered or returned, even when the
+  write had landed and only its acknowledgement came late. Held pairs carry
+  the `sequence` of their exchange, and every ending of a save or a resume
+  drops the held pair only if it is that pair or an older one. A teardown
+  that found another login's row forgets nothing.
+- **Tests.** `tests/routes/token-lifecycle.integration.test.js` runs the real
+  routes against a real Postgres through a proxy that loses connections at
+  chosen statements, slows reconnects, and lets locks and the pool run out
+  (`TT_TEST_DATABASE_URL`, a throwaway local database; skipped without it,
+  **so the deploy workflow does not run it**: run it by hand before touching
+  `account-lifecycle.js`, `prisma.js` or the save).
+  `tests/routes/login-teardown-races.test.js` and
+  `tests/token-lifecycle-schedules.test.js` (seeded random schedules) use a
+  fake database that makes a transaction atomic by construction, so they
+  check the logic above and cannot check Postgres;
+  `tests/token-save-cas.test.js` pins one schedule per test for the token
+  row, `tests/token-lane.test.js` the lane.
+
+What is still open here, in order of how much it matters:
+
+1. **A held pair does not survive a restart.** A process that dies holding a
+   pair leaves the row on the spent token, and that user is torn down on
+   their next request. Nothing can make the pair itself durable, because it
+   is held exactly when the database would not take a write. Proposals, none
+   built: (a) schema: a nullable `rotationStartedAt` on `tokens`, claimed
+   before the exchange and cleared by the save, so that after a crash in
+   between the classifier can answer "do not know" (log in again) instead of
+   "revoked" (tokens deleted, six-day clock started); (b) no schema, a
+   mitigation only: retry held saves from an unref'd timer and on SIGTERM,
+   so a pair stays memory-only for seconds after the database recovers
+   rather than until the user's next request.
+2. **A refresh that never settles blocks that user's refreshes** until the
+   process restarts, as callers sharing an exchange always were. Logins,
+   disconnects and deletions are not blocked by it.
+3. **A superseded save still spent a token.** A job holding an older pair
+   whose grant SoundCloud still honours exchanges it, finds the row holds a
+   login's pair, and stores nothing: the job goes on with a pair that exists
+   nowhere else, and its next refresh does the same. Harmless, wasteful, and
+   gone if SoundCloud ends older grants at a new login (not known).
+4. **Other array transactions** (`retention.js`, `snapshot-cache.js`,
+   `experiments.js`) were split the same way by the retry extension. They
+   are whole again, and for that they lost its automatic retry: a lost
+   connection now fails them cleanly. None of them is wrapped in
+   `$retryingTransaction`, because none has been checked for running twice.
+5. **Retention trusts the stamp.** A backstop would be for the six-day sweep
+   to skip a stamped user that still has a `Token` row, and log it. Proposed,
+   not built: it changes the compliance sweep.
 
 **Every SoundCloud call must run inside a token context**, or the same teardown
 arrives by a different door. `authenticateUser` opens one with
@@ -656,14 +980,16 @@ equal to the stored one, and the account was torn down. `_refreshAndPersistNow`
 now **refuses** a context-free exchange instead of rotating and discarding, so
 a caller that forgets fails loudly rather than costing somebody their account.
 
-**One worker is a correctness constraint here, not a performance one.** Inside
-one process the in-flight map holds its entry until the persist completes, so a
-second caller either joins that promise or reads the rotated row. Across
-processes there is no such ordering: two instances present the same token, the
-loser reads the row before the winner's `token.update` lands, finds it still
-equal to what it presented, and disconnects a live user. `infra/main.bicep`
-pins `numberOfWorkers: 1`. Raising it needs a database-side guard first — a
-compare-and-swap on `refresh`, or a `rotatedAt` the loser can compare against.
+**One worker is a correctness constraint here, not a performance one.** The
+lane orders one process. Across processes there is no such ordering: two
+instances present the same token, the loser reads the row before the winner's
+save lands, finds it still equal to what it presented, and disconnects a live
+user. `infra/main.bicep` pins `numberOfWorkers: 1`. The conditional write
+described above is **not** the guard that would lift this: it protects a
+save, and the decision that goes wrong is the classifier's read. Raising the
+worker count needs a way for one process to see that another is in the middle
+of a rotation, which is the `rotationStartedAt` marker of proposal (a),
+claimed with a conditional update before the exchange.
 
 `tests/routes/token-refresh.test.js` covers all of this against a mock
 SoundCloud that rotates and refuses spent tokens the way the real one does;
@@ -743,7 +1069,7 @@ model list from `prisma/schema.prisma` the way
 is neither queried nor on the explicit `EXPORT_EXCEPTIONS` list (today: `Token`,
 which is exported as expiry only). A model whose delegate is absent from the
 generated client contributes an empty array rather than a 500. `schemaVersion`
-is `2` since those four were added.
+is `2` since those four were added and `3` since `experimentExposures` was.
 
 > `docs/api.json` is **SoundCloud's own OpenAPI spec** (68 upstream paths under
 > `https://api.soundcloud.com`), kept as a reference for what the upstream API
@@ -954,7 +1280,7 @@ clone, and every bulk write.
 | `SOUNDCLOUD_REDIRECT_URI` | Yes | Must match the SoundCloud app registration. Production: `https://tracktoolkit.com/api/auth/callback` |
 | `DATABASE_URL` | Yes | PostgreSQL connection string. Production reads it from Key Vault `tracktoolkit-kv/database-url` (Azure Flexible Server, `?sslmode=require&connection_limit=10&pool_timeout=30`) |
 | `APP_URL` | Yes | Canonical origin, and the target of the legacy-host redirects. Production: `https://tracktoolkit.com` |
-| `APP_URLS` | Yes | Comma-separated CORS allowlist. Production is the single origin `https://tracktoolkit.com` — the app is same-origin, so there is nothing else to allow |
+| `APP_URLS` | Yes | Comma-separated CORS allowlist, and (with `APP_URL`) the only origins the OAuth callback will redirect to (`safeAppOrigin` in `routes/auth.js`). Production is the single origin `https://tracktoolkit.com` — the app is same-origin, so there is nothing else to allow. A dev port that is not listed still signs in, but lands on `APP_URL` |
 | `SURVEY_ENABLED` | No | Kill switch for a **future** in-app survey. It no longer affects the rebrand name vote, which is closed in code (`REBRAND_VOTE_CONCLUDED`) and cannot be switched back on from the environment |
 | `SURVEY_CAMPAIGN_ID` | No | Campaign identifier for the (closed) vote, default `2026-rebrand-name-v1`. Only the admin read paths use it now; it no longer gates any prompt |
 | `GROWTH_AUTOCHECK` | No | Set to `false` to disable the daily growth follow-back scheduler. This and the retention job only start when `NODE_ENV=production` |
@@ -964,6 +1290,10 @@ clone, and every bulk write.
 | `CHROME_EXTENSION_IDS` | No | Comma-separated extension IDs allowed as credentialed origins (CORS + `rejectUntrustedOrigin`) |
 | `SESSION_COOKIE_SAMESITE` | No | `lax`, `none` or `strict` for the session cookie. Unset keeps the historical default (`none` in production). Same-origin hosting sets `lax` |
 | `LEGACY_REDIRECT_HOSTS` | No | Comma-separated hostnames Express redirects to `APP_URL` (301 GET/HEAD, 308 otherwise). Unset disables the middleware |
+| `FLAG_<KEY>_PERCENT` | No | Rollout percent for a flag in `server/lib/flags.js`, a whole number 0–100 (`guided-first-run` → `FLAG_GUIDED_FIRST_RUN_PERCENT`). Unset means the flag's default, which is 0. Anything else (`50%`, `0.5`) is refused and read as 0. Read per request; saving it restarts the app, no deploy. **Not in Bicep, so `infra/deploy.sh` removes it** and the flag falls back to 0 |
+| `FLAG_<KEY>_START` / `FLAG_<KEY>_END` | No | An experiment's cohort: accounts whose first login (`users."createdAt"`) is in `[START, END)`. ISO-8601 **with a zone** (`2026-12-01T00:00:00Z`); a bare date is refused. An experiment limited to new users enrols nobody without a valid START. An END that does not parse closes enrolment rather than leaving it open |
+| `FLAGS_KILL` | No | The kill switch: `all`, or comma-separated flag keys. A killed flag is off for everyone, admins and already-enrolled accounts included. An entry that is not a flag key kills every flag, on purpose: a typo must stop more, not less |
+| `EXPERIMENT_EXCLUDE_IDS` | No | Comma-separated SoundCloud ids never enrolled in any experiment (the owner's other accounts, testers). Admins are excluded already. Numbers and commas only: one entry that is not an id (`900;901`, a username) stops every experiment enrolling until it is fixed, because dropping it would enrol the account it was meant to keep out |
 | `RETENTION_ENABLED` | No | Set to `false` to disable the daily retention purge. **Defaults to on** — a retention policy that is off by default is not a policy. Do not use this to preview a sweep: it schedules nothing, so it logs nothing, and the silence is indistinguishable from "nothing to delete". Use `RETENTION_DRY_RUN` |
 | `RETENTION_DRY_RUN` | No | Exactly `true` (case-insensitive, trimmed; `1` and `yes` are deliberately **not** accepted) makes each scheduled run count everything and write nothing — every step logs `would remove N`, the user sweeps still log `will remove N users`, and no delete, update or upsert is issued. Intended for the first deploy after a retention change: read the counts, satisfy yourself, then remove the variable. **Set it in the App Service configuration, not in Bicep** — `infra/main.bicep` declares `appSettings` as a complete list with no parameter for this flag, and ARM replaces the whole list, so any `infra/deploy.sh` run silently ends the dry run. Code deploys are safe: the GitHub workflow is a zip deploy and does not touch settings |
 | `RETENTION_INTERVAL_MS` | No | Sweep period (default 24h), **clamped to a 24h maximum in code** (`resolveIntervalMs`) and logged when a larger value is refused. First run is always 10 min after boot. Compliance-relevant, not a tuning knob: a longer period would eat the day of margin the 6-day disconnect window buys against the terms' 7-day deletion deadline, so it is enforced rather than documented. Lowering it is always allowed |
@@ -1011,6 +1341,20 @@ E2E_PORT=4211 npm run test:e2e          # or just use another port
 ```
 
 Two checkouts running the suite at once need different `E2E_PORT` values.
+
+**Jest, supertest and other local listeners.** supertest starts its server
+with `listen(0)` (no host, so the wildcard address) and connects to
+`127.0.0.1`. On macOS the kernel can give that bind a port another process
+already holds on 127.0.0.1, and that process answers instead: a stray
+`404 "not found"`, a `socket hang up`, a 200 that is not ours. With 25 such
+listeners on the machine (developer tools and a browser) that was 1 to 3
+failed tests in most runs, a different test each time.
+`tests/setup-loopback.js` (a Jest `setupFiles` entry) points supertest
+at `[::1]` when its server is bound to `::` **and** `::1` exists on an
+interface. The second condition is not implied by the first: Linux with IPv6
+disabled by sysctl still binds `::` but has no `::1`, and without the check
+every request failed there with EADDRNOTAVAIL. A test that opens its own
+server binds it explicitly: `app.listen(0, '127.0.0.1', done)`.
 
 ---
 
@@ -1063,9 +1407,127 @@ Every SoundCloud call goes through `scRequest()` in `soundcloud-client.js`
 `sleep(SC_WRITE_PACING_MS)` from `server/lib/pacing.js` — don't hardcode a
 delay.
 
+**An id that goes into a SoundCloud path is validated as a whole positive
+integer, never with `parseInt`.** `parseInt("2/../../me/followings/777?")` is
+2, which is how a merge source id once reached `/playlists/${id}` (and its
+DELETE) raw. In `validation.js`, `scalarIdField()` (or `wholeId()` around a
+chain that is not a plain `body(field)` — a `.if()` branch or a `query()`)
+does it for `sourcePlaylistIds.*`, `inspirationUserIds.*`, the bulk-unrepost
+`items.*.id`, `targetPlaylistId` on merge, from-likes, followed-likes, bulk-add
+and transfer-track, transfer-track's `trackId` and both `sourcePlaylistId`
+branches, bulk-remove's `items.*.playlistId`, search-tracks' `?playlistId`,
+growth engage's `targets.*.userId`/`likeTrackId`, the setlist playlist's
+`tracks.*.id`, Sort Likes' `playlistId`, gate-results' `results.*.id`, and
+every id-array element (`trackIds.*` on bulk-like, bulk-unlike, bulk-add,
+followed-likes, Sort Likes apply/unlike and admin re-resolve; `userIds.*` on
+bulk-unfollow; `playlistIds.*` on clone-followed; bulk-remove's
+`items.*.trackIds.*` — `.isInt()` also passes a nested `[[5,6]]`, which became
+`DELETE /me/followings/5,6`): a whole-value `.custom()` first (express-validator
+applies `.isInt()` element-wise, so a bare `.isInt()` on a scalar field passes
+`[1]` — which then never `===` the target and got past the merge's "never
+delete the target" filter), then `.isInt({ min: 1, max: MAX_SAFE_INTEGER,
+allow_leading_zeroes: false }).toInt()`, so routes receive numbers. Behind
+that, `pathId()` in `soundcloud-client.js` guards `getPlaylistWithTracks`,
+`addTracksToPlaylist`, `deletePlaylist`, both branches of `deleteRepost`
+(`/reposts/playlists/${id}` and `/reposts/tracks/${id}`), `followUser`,
+`unfollowUser`, `likeTrack` and `unlikeTrack`: each throws
+`INVALID_PATH_ID` unless `Number(id)` is a positive safe integer and puts that
+number, not the caller's value, in the path
+(`tests/routes/playlist-id-validation.test.js`,
+`tests/soundcloud-client.test.js`). The read paths (`/users/${id}/...`,
+`/tracks/${id}/streams`) rely on their route validators alone. `PUT
+/playlists/:id`'s `tracks`/`remove` and from-likes' `trackIds` only go into
+the JSON body as `soundcloud:tracks:N` URNs, never into a path, and are up to
+5,000 elements, so they are checked in a `.custom()` loop with
+`wholeIdValue()` (a JSON number or a digits-only string that is a positive
+safe integer) rather than a `field.*` chain. from-likes also converts them to
+numbers: passed through as strings, `"5"` did not match the `5` already in
+the target and was appended again
+(`tests/routes/json-body-track-ids.test.js`).
+
 ### Error Sanitization
 
 `server/middleware/rateLimiter.js` and the global error handler both strip patterns like `token=`, `secret=`, `password=`, `encryption_key=` from error messages and JSON responses before they reach the client.
+
+`safeError()` (`server/lib/safe-error.js`) is **for logs only**. It keeps
+`err.message` verbatim, and a Prisma message names the database host and
+port, so its result never goes into a response: a 500 answers a fixed
+`{ error: '<what failed>' }`. It takes one argument; a second "fallback"
+string is silently ignored, which is how the feedback routes once sent
+`safeError(error, 'Failed to …')` straight to the client
+(`tests/routes/feedback.test.js` now pins the bodies).
+
+**Per-item failure text that a page prints is a fixed phrase** picked from
+the error's status or code, never `err.message`, which says whatever the
+thrower wrote: `scItemErrorText(err, 'Unlike failed')` in `lib/sc-errors.js`
+for bulk like, unlike, unfollow, repost removal, Sort Likes unlike and
+transfer-track; `batchResolveErrorText` for `/resolve/batch`;
+`mergeDeleteErrorText` for the merge's `deleteErrors`
+(`tests/routes/item-error-text.test.js`). No page reads that text to detect a
+rate limit: they use `rateLimited`, the item `status` and the HTTP status.
+
+What is kept of the error instead:
+
+- **Server log: `logFailure(what, fields, { first: err })`** (`safe-error.js`)
+  writes one warn line and describes each error with `safeErrorBrief`. That is
+  an allowlist, not a redaction: the error's `name`, `code` and `status` when
+  they look like a name, a code and an HTTP status; its `message` only when it
+  is exactly one of the SoundCloud client's own fixed messages
+  (`API request failed: 403`, `Resolve error: 404`, `Token refresh failed`,
+  `fetch failed`, …); and the name and code of its `cause`. A message that is
+  not on the list is dropped whole, because it can quote an Authorization
+  header, a pasted secret link, an email or a Prisma query, and no pattern
+  list catches every shape of those. The cost is the free text: a database
+  error is `PrismaClientKnownRequestError` and `P1001`, not the sentence
+  naming the host, and a new client message appears only once it is added to
+  `OWN_MESSAGE`. `logFailure` cannot throw, and the per-run lines are written
+  last in their handler, so a log line never changes a response or skips the
+  operation log. The lines, one per run that had a failed item: `<what>: items failed
+  { failed, first }` for bulk like, unlike, unfollow, repost removal and Sort
+  Likes unlike; `Batch resolve: links failed { failed, total, first?,
+  firstPublic? }`. One per failure: transfer-track's two
+  `[playlist-transfer]` lines and `[merge] source delete failed`.
+  `tests/safe-error.test.js` pins the allowlist.
+- **Operation log `errorMessage`: the first failure's raw message, when no
+  item succeeded** (the route's label, such as "Like failed", if what was
+  thrown has no message), for bulk like, unlike, unfollow and repost removal.
+  For `/resolve/batch` it is the first failed link's: the message of its last
+  attempt, or the item's fixed text when nothing was thrown. That is
+  unchanged from before. Sort Likes unlike, transfer-track and the merge's
+  `deleteErrors` have never written one. **Every write goes through
+  `storedErrorText`** (`server/lib/safe-error.js`), in `logOperation`, and
+  it is an allowlist, like `safeErrorBrief`: the SoundCloud client's own fixed
+  messages, or a plain sentence of at most 200 characters (letters, digits,
+  spaces, `. , ' ( ) ! ? : ; -`) with no credential word and no host or
+  address shape, are kept; anything else is stored as "Error details
+  withheld". Two rounds of review found a new secret shape each time a
+  redaction pattern list was tried, which is why it is not one. A gate's
+  extension-supplied `metadata.reason` goes through it too. The export, the
+  admin Operations list (`errorMessage` and `metadata.reason`) and the admin
+  Downloads events pass both through it again on the way out (idempotent),
+  so rows written before it are cleaned without a migration. The raw text of
+  older rows stays in Postgres until the 365-day purge, which is why the admin
+  Operations search no longer looks in `errorMessage` (it would let a withheld
+  value be confirmed one guess at a time): it searches user, SoundCloud id and
+  error code.
+
+Other log lines use `safeError` or the raw message. The logger's own redaction
+(`sanitizeString` in `logger.js`) is the general guard there. In a string it removes what follows `OAuth` or `Bearer`, the value
+after a secret-looking key (`token=`, `"access_token":"…"`, `password: …`)
+and a `code=` in a query string. An email, a link with no such key or a
+database host still pass.
+
+**A batch resolve can fail twice per link**: with the user's token, then
+without one. The item's phrase comes from the first failure when its status
+picks one (404, 401/403, 429, 502-504 or a timeout), because that attempt
+could see the link. When it picks none (no status at all, or a 400, 410 or
+500) the public attempt may add only what it can know: not found, rate
+limited, no answer. "Refused" without credentials is not reported as a
+finding; the item then says "Resolve failed" and no cause. A link the public
+retry resolved after a signed-in failure with no HTTP status is counted on its
+own line, `Batch resolve: public retry covered a failed signed-in attempt
+{ covered, total, first }`. Single `/resolve` already answered from its first
+failure (`tests/routes/resolve-two-attempts.test.js` pins both).
 
 ### Login Pre-warming
 
@@ -1096,20 +1558,21 @@ less — the timeout means it costs nothing either way, so it stays.
    left implied. Local dev uses `Lax` over HTTP with the `next.config.js`
    rewrites.
 
-6. **In-Memory URL Cache**: The `/api/resolve` cache is per-process and resets on restart. Not shared across multiple server instances. Cache TTL is 5 minutes. (The *library* cache — likes/playlists/followings/followers/reposts — is different: since the 2026-09 performance work it has a Postgres tier underneath that survives restarts. See `docs/performance-audit-2026-09.md`. Its invalidation marks are per-process, though: with more than one worker a second instance can republish a pre-mutation snapshot as `complete`, so the durable tier is only safe single-instance — which is why `infra/main.bicep` pins `capacity: 1` and `numberOfWorkers: 1`. See the header comment in `server/lib/social-cache.js`.)
+6. **In-Memory URL Cache**: The `/api/resolve` cache is per-process and resets on restart. Not shared across multiple server instances. Cache TTL is 5 minutes. It **is** shared across users and keyed by URL alone, so `/resolve` and `/resolve/batch` only write a result when the raw upstream resource is a `user` or has `sharing === 'public'` (`isShareableResolve` in `server/lib/resolve-cache.js`); a private track or playlist — or any shape without a `sharing` field — is never cached, so another user gets SoundCloud's answer for their own token. Entries are `{ v1, v2 }`, both built from the raw resource, because the v2 payload cannot be rebuilt from v1. `tests/routes/resolve-cache-privacy.test.js` pins both. (The *library* cache — likes/playlists/followings/followers/reposts — is different: since the 2026-09 performance work it has a Postgres tier underneath that survives restarts. See `docs/performance-audit-2026-09.md`. Its invalidation marks are per-process, though: with more than one worker a second instance can republish a pre-mutation snapshot as `complete`, so the durable tier is only safe single-instance — which is why `infra/main.bicep` pins `capacity: 1` and `numberOfWorkers: 1`. See the header comment in `server/lib/social-cache.js`.)
 
    **The single worker is now load-bearing for more than the cache.** The
    revocation classifier (`_resolveInvalidGrant` in
    `server/lib/soundcloud-client.js`) decides whether a grant is gone by
    comparing the refresh token presented against the one in the row. Within one
-   process the in-flight refresh map guarantees the row has been updated before
+   process the token lane guarantees the row has been updated before
    any second caller reads it; across processes it does not, so two instances
    presenting the same token at a 401 can have the loser read a pre-update row,
    find it equal to what it presented, and **disconnect a live user**. The
    worst case of scaling out is therefore a destroyed account, not a stale
-   list. Before raising `numberOfWorkers`, put a database-side guard on the
-   rotation — a compare-and-swap on `tokens.refresh`, or a `rotatedAt` the
-   loser can compare against.
+   list. Before raising `numberOfWorkers`, give one process a way to see that
+   another is mid-rotation: the `rotationStartedAt` marker described under
+   Account lifecycle (proposal (a)). The conditional save that exists now
+   protects a write and does not do this.
 
 7. **Static Export Limitation**: `next export` doesn't support Next.js API routes. All server logic must live in the Express backend. The frontend is pure client-side React.
 

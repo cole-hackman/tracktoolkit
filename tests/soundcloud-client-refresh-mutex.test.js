@@ -1,12 +1,14 @@
 import { jest } from '@jest/globals';
+import { tokenRows } from './helpers/token-rows.js';
 
 const ORIGINAL_ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
 process.env.ENCRYPTION_KEY = 'x'.repeat(32);
 
+// Every write that lands on a token row, as `{ where: { userId }, data }`.
 const tokenUpdate = jest.fn().mockResolvedValue({});
-jest.unstable_mockModule('../server/lib/prisma.js', () => ({
-  default: { token: { update: tokenUpdate } },
-}));
+const { encrypt } = await import('../server/lib/crypto.js');
+const rows = tokenRows({ encrypt, key: process.env.ENCRYPTION_KEY, onWrite: (args) => tokenUpdate(args) });
+jest.unstable_mockModule('../server/lib/prisma.js', () => ({ default: { token: rows.token } }));
 
 const { soundcloudClient, clearRecentRotations } =
   await import('../server/lib/soundcloud-client.js');
@@ -17,6 +19,10 @@ const ORIGINAL_FETCH = global.fetch;
 let resolveAllFetches;
 beforeEach(() => {
   tokenUpdate.mockClear();
+  // The stored rows hold the tokens these tests present.
+  rows.clear();
+  rows.hold('user-1', 'rt');
+  rows.hold('user-2', 'rt-b');
   // The rotation memo is module state and outlives a single test.
   clearRecentRotations();
   // Track all fetch calls and their resolvers so we can control when they settle.
@@ -135,6 +141,7 @@ test('a refresh token already spent by an earlier exchange is not re-presented u
 });
 
 test('different users refresh independently and are not serialized together', async () => {
+  rows.hold('user-1', 'rt-a');
   const a = runWithTokenContext({ userId: 'user-1' }, () =>
     soundcloudClient.refreshTokensAndPersist('rt-a')
   );

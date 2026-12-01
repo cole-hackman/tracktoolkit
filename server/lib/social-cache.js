@@ -30,7 +30,7 @@ export const CACHE_TTL = {
  * requests arriving while a full-library crawl is in progress both miss, and
  * both run the crawl. That is the common case on a cold page load, where the
  * dashboard and the tool page ask for the same resource within milliseconds.
- * Same shape as inFlightRefreshes in soundcloud-client.js.
+ * The same idea as the per-user lane token refreshes share (token-lane.js).
  */
 const inFlightLoads = new Map();
 

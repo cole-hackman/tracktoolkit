@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
+import { transactionOver } from '../helpers/fake-transaction.js';
 
 process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
 process.env.SESSION_SECRET ||= 's'.repeat(40);
@@ -15,12 +16,13 @@ const dropSnapshots = jest.fn().mockResolvedValue(undefined);
 const signOut = jest.fn().mockResolvedValue(true);
 const forgetRecentRotation = jest.fn();
 
-jest.unstable_mockModule('../../server/lib/prisma.js', () => ({
-  default: {
-    user: { delete: userDelete, update: userUpdate },
-    token: { deleteMany: tokenDeleteMany },
-  },
-}));
+const tokenFindUnique = jest.fn(async () => ({ id: 'token-row-1', refresh: 'ciphertext' }));
+const prismaMock = {
+  user: { delete: userDelete, update: userUpdate },
+  token: { deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
+};
+prismaMock.$retryingTransaction = jest.fn(transactionOver(() => prismaMock));
+jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/soundcloud-client.js', () => ({
   soundcloudClient: {},
   fetchWithTimeout: jest.fn(async () => ({ ok: false, status: 503 })),
@@ -42,7 +44,7 @@ jest.unstable_mockModule('../../server/lib/snapshot-cache.js', () => ({
 }));
 jest.unstable_mockModule('../../server/middleware/auth.js', () => ({
   authenticateUser: (req, _res, next) => {
-    req.user = { id: 'user-1', soundcloudId: 555 };
+    req.user = { id: 'user-1', soundcloudId: 555, tokens: [{ id: 'token-row-1' }] };
     req.accessToken = 'live-access-token';
     next();
   },
@@ -58,6 +60,7 @@ const { invalidateUserCollections, invalidationMarkCount, __resetCacheCoordinati
 const { requestCache } = await import('../../server/lib/request-cache.js');
 const { setCachedAuth, getCachedAuth, clearAuthCache } =
   await import('../../server/lib/auth-cache.js');
+const { runInTokenLane, clearTokenLanes } = await import('../../server/lib/token-lane.js');
 
 // Mirrors server/index.js: express.json(), cookieParser(), then
 // rejectUntrustedOrigin on /api. The origin check is the only CSRF guard the
@@ -73,6 +76,7 @@ beforeEach(async () => {
   userDelete.mockClear();
   userUpdate.mockClear();
   tokenDeleteMany.mockClear();
+  prismaMock.$retryingTransaction.mockClear();
   dropSnapshots.mockClear();
   signOut.mockClear();
   forgetRecentRotation.mockClear();
@@ -148,6 +152,43 @@ describe('DELETE /api/auth/account', () => {
   });
 });
 
+describe('a deletion and a disconnect do not wait behind a refresh', () => {
+  // They waited in the lane for a while, with a bound. What they change is
+  // settled in the database now (account-lifecycle.js), and a save that is in
+  // flight only ever replaces a token it spent, so there is nothing to wait
+  // for and no 15 s for a stuck refresh to cost.
+  afterEach(() => clearTokenLanes());
+
+  /** A refresh for this user that does not finish while the test runs. */
+  function refreshInProgress() {
+    let finish;
+    const running = runInTokenLane('user-1', () => new Promise((resolve) => { finish = resolve; }));
+    return { finish: () => { finish(); return running; } };
+  }
+
+  test('DELETE /api/auth/account', async () => {
+    const refresh = refreshInProgress();
+
+    const response = await request(app).delete('/api/auth/account').send({ confirm: 'DELETE' });
+
+    expect(response.status).toBe(200);
+    expect(userDelete).toHaveBeenCalledTimes(1);
+    expect(forgetRecentRotation).toHaveBeenCalledWith('user-1');
+    await refresh.finish();
+  });
+
+  test('POST /api/auth/disconnect', async () => {
+    const refresh = refreshInProgress();
+
+    const response = await request(app).post('/api/auth/disconnect');
+
+    expect(response.status).toBe(200);
+    expect(tokenDeleteMany).toHaveBeenCalledTimes(1);
+    expect(forgetRecentRotation).toHaveBeenCalledWith('user-1');
+    await refresh.finish();
+  });
+});
+
 describe('POST /api/auth/disconnect', () => {
   test('signs out upstream, destroys the tokens, and stamps the row', async () => {
     requestCache.set('likes', 'user-1', 'default', { collection: [1] }, 60_000);
@@ -160,11 +201,14 @@ describe('POST /api/auth/disconnect', () => {
     expect(res.body).toEqual({ success: true });
 
     expect(signOut).toHaveBeenCalledWith('live-access-token');
-    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
-
+    // One transaction: the stamp first, then the row this request was
+    // authenticated with, by id.
+    expect(prismaMock.$retryingTransaction).toHaveBeenCalledTimes(1);
+    expect(tokenDeleteMany).toHaveBeenCalledWith({ where: { id: 'token-row-1' } });
     const update = userUpdate.mock.calls[0][0];
     expect(update.where).toEqual({ id: 'user-1' });
     expect(update.data.disconnectedAt).toBeInstanceOf(Date);
+    expect(userUpdate.mock.invocationCallOrder[0]).toBeLessThan(tokenDeleteMany.mock.invocationCallOrder[0]);
 
     // The account itself survives — that is what separates this from deletion.
     expect(userDelete).not.toHaveBeenCalled();
@@ -185,27 +229,31 @@ describe('POST /api/auth/disconnect', () => {
       const res = await request(app).post('/api/auth/disconnect');
 
       expect(res.status).toBe(500);
-      expect(userUpdate).not.toHaveBeenCalled();
+      // The stamp and the delete are one transaction, so the database undoes
+      // the stamp. What this mock can show is that they were sent as one, and
+      // that nothing else was torn down on the strength of a failure.
+      expect(prismaMock.$retryingTransaction).toHaveBeenCalledTimes(1);
+      expect(dropSnapshots).not.toHaveBeenCalled();
       expect(quiet).toHaveBeenCalled();
     } finally {
       quiet.mockRestore();
     }
   });
 
-  test('the auth memo is dropped even when a later step fails', async () => {
-    // The landmine: the memo holds DECRYPTED tokens for 30s. If the user
-    // update throws after the tokens are already deleted, leaving the memo
-    // populated would keep serving credentials whose row no longer exists.
+  test('the auth memo is dropped even when the transaction fails', async () => {
+    // The landmine: the memo holds DECRYPTED tokens for 30s. A transaction
+    // that reports a failure may have committed all the same (a connection
+    // lost during COMMIT), and leaving the memo populated would keep serving
+    // credentials whose row no longer exists.
     const quiet = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       setCachedAuth('user-1', { user: { id: 'user-1' }, accessToken: 'at', refreshToken: 'rt' });
       expect(getCachedAuth('user-1')).toBeDefined();
 
-      userUpdate.mockRejectedValueOnce(new Error('db down'));
+      tokenDeleteMany.mockRejectedValueOnce(new Error('db down'));
       const res = await request(app).post('/api/auth/disconnect');
 
       expect(res.status).toBe(500);
-      expect(tokenDeleteMany).toHaveBeenCalled();
       expect(getCachedAuth('user-1')).toBeUndefined();
       // The rotation memo in soundcloud-client.js is the same landmine one
       // layer down, and is dropped in the same finally.
@@ -213,6 +261,25 @@ describe('POST /api/auth/disconnect', () => {
     } finally {
       quiet.mockRestore();
     }
+  });
+
+  test('a token row that is not the one this request was authenticated with: nothing is torn down', async () => {
+    // The person signed in again while this disconnect was on its way.
+    tokenFindUnique.mockResolvedValueOnce({ id: 'token-row-2', refresh: 'another-ciphertext' });
+    setCachedAuth('user-1', { user: { id: 'user-1' }, accessToken: 'at', refreshToken: 'rt' });
+
+    const res = await request(app).post('/api/auth/disconnect');
+
+    // Not "success": the newer login is intact, and the session is kept.
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SIGNED_IN_AGAIN');
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(tokenDeleteMany).not.toHaveBeenCalled();
+    expect(dropSnapshots).not.toHaveBeenCalled();
+    // Nor is anything forgotten: that would tell a save in flight for the new
+    // login that its pair is not wanted.
+    expect(forgetRecentRotation).not.toHaveBeenCalled();
+    expect(getCachedAuth('user-1')).toBeDefined();
   });
 
   // The route takes no body, so the empty-body fail-closed layer that guards
