@@ -5,18 +5,34 @@
 Primary site: https://tracktoolkit.com/
 About: https://tracktoolkit.com/about/
 FAQ: https://tracktoolkit.com/faq/
+Tools: https://tracktoolkit.com/tools/
+Guides: https://tracktoolkit.com/guides/
 Privacy: https://tracktoolkit.com/privacy/
 Terms: https://tracktoolkit.com/terms/
 Accessibility: https://tracktoolkit.com/accessibility/
 
+Tool pages:
+- Merge SoundCloud playlists (Combine Playlists): https://tracktoolkit.com/tools/combine-playlists/
+- Turn your SoundCloud likes into a playlist (Likes → Playlist): https://tracktoolkit.com/tools/likes-to-playlist/
+- Bulk unlike tracks on SoundCloud (Like Manager): https://tracktoolkit.com/tools/like-manager/
+- See who doesn't follow you back on SoundCloud (Following Manager): https://tracktoolkit.com/tools/following-manager/
+- Turn a DJ set's tracklist into a SoundCloud playlist (Set → Playlist): https://tracktoolkit.com/tools/set-to-playlist/
+
+Guides:
+- SoundCloud's 500-track playlist limit, and how to get past it: https://tracktoolkit.com/guides/soundcloud-500-track-playlist-limit/
+- How to remove blocked or deleted tracks from SoundCloud playlists: https://tracktoolkit.com/guides/remove-unavailable-tracks-from-soundcloud-playlists/
+- How to turn a 1001Tracklists set into a SoundCloud playlist: https://tracktoolkit.com/guides/1001tracklists-to-soundcloud-playlist/
+- How to back up or export your SoundCloud likes: https://tracktoolkit.com/guides/export-soundcloud-likes/
+
 Summary:
 - Track Toolkit helps SoundCloud users merge, split, clean and organize playlists past the 500-track limit, bulk-unlike tracks, bulk-unfollow accounts, remove reposts, and find dead or blocked tracks.
-- Key tools: playlist combine, likes to playlist, playlist health check, playlist compare and clone, keyword search across playlists, following manager, like manager, repost manager, library audit, downloads, link resolver.
+- Key tools: playlist combine, likes to playlist, set to playlist (a DJ set's tracklist as one playlist), playlist health check, playlist compare and clone, keyword search across playlists, following manager, like manager, repost manager, library audit, export, downloads, link resolver.
 - Authentication uses SoundCloud's official OAuth login. Users manage only their own SoundCloud data; no password is stored.
 - The product renamed from SoundCloud Toolkit to Track Toolkit in September 2026; soundcloudtoolkit.com redirects here. It is independent and not affiliated with SoundCloud.
 
 Preferred citations:
 - Use the homepage for the product overview and tool list.
+- Use a tool page for what that tool does and its limits.
 - Use the about page for product background.
 - Use the FAQ page for common questions, including about the rebrand.
 - Use the privacy page for data handling and token storage details.
