@@ -49,14 +49,15 @@ const inFlightLoads = new Map();
  * refuses to publish if the mark has moved; a reader refuses a snapshot synced
  * at or before the mark.
  *
- * It is per-process state. At `instance_count > 1` (.do/app.yaml) a second
+ * It is per-process state. With more than one instance or worker (`capacity`
+ * and `numberOfWorkers` in infra/main.bicep, both pinned to 1) a second
  * instance has an empty map: a crawl there that straddles a mutation made here
  * passes its own mark check and republishes the pre-mutation items as
  * `complete`, with a `syncedAt` newer than this instance's invalidation —
  * which then defeats this instance's reader guard too. The durable tier makes
  * that worse than the old in-memory cache, because the row looks
  * authoritative. Closing it across instances needs the mark persisted (a
- * revision column on library_cache_states); until then instance_count is the
+ * revision column on library_cache_states); until then that pin is the
  * gate. See CLAUDE.md, Known Limitations #6.
  *
  * Two different values, because the two comparisons want different things:

@@ -73,8 +73,9 @@ dependency list. What they do not tell you:
   Cole must fill.
 - `components/AppErrorFallback.tsx` — "Something went wrong"; what the e2e
   crash guard looks for.
-- `.do/app.yaml`, `vercel.json` — **RETIRED** pre-cutover DigitalOcean and
-  Vercel configs, kept as rollback until those accounts are decommissioned.
+- The pre-cutover DigitalOcean and Vercel configs (`.do/app.yaml`,
+  `vercel.json`) were removed on 2026-12-09. For a rollback, restore them from
+  git history: `git show b05ec2f:vercel.json`, `git show b05ec2f:.do/app.yaml`.
 - `tools/uptime-worker/` is a standalone Cloudflare Worker (uptime monitor for
   all five hostnames, Discord alerts), deployed by hand with wrangler, never by
   the GitHub workflow; its README is the operator reference.
@@ -1606,9 +1607,9 @@ One app, one origin. The Vercel + DigitalOcean + Neon split was retired at the
 | Secrets | **Azure Key Vault** (`tracktoolkit-kv`) | RBAC; the app reads by reference, so no secret is in the App Service config |
 | Infrastructure | **Bicep** (`infra/main.bicep`, `infra/deploy.sh`) | `infra/main.cutover.bicepparam` is the live parameter set |
 
-Retired, kept only as rollback until decommission: the DigitalOcean app
-(`.do/app.yaml`), the Vercel project (`vercel.json`) and the Neon database.
-None of the three is in the serving path.
+Retired, kept only as rollback until decommission: the DigitalOcean app,
+the Vercel project and the Neon database. None of the three is in the serving
+path. Their repo configs are gone (restore from `b05ec2f` if ever needed).
 
 ### Domain Strategy
 

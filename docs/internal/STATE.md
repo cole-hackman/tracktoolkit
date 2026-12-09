@@ -641,8 +641,9 @@ resolver. Admin labels for `batch-resolver` stay, for old rows.
   `/api/stats/public` (lifetime users + lifetime tracks processed from the
   `metrics` table, refreshed daily by the retention job) instead of hand-copied
   numbers.
-- CLAUDE.md is the single authoritative project brief; AGENTS.md is only a
-  pointer at it. Do not re-fork the two (2026-08-25).
+- CLAUDE.md is the single authoritative project brief (2026-08-25). AGENTS.md,
+  which had become a pointer at it, was removed on Cole's request (2026-12-09);
+  do not bring back a second copy of the brief.
 - `express.json()` stays the ONLY body parser — it is load-bearing CSRF defense.
   Adding `express.urlencoded()` breaks the fail-closed invariant that
   tests/routes/feedback-authz.test.js guards (2026-08-25).
