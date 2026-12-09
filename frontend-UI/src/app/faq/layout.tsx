@@ -5,7 +5,7 @@ export const metadata: Metadata = pageMetadata({
   path: "/faq/",
   title: "FAQ · Track Toolkit (formerly SC Toolkit)",
   description:
-    "Answers about the rename from SoundCloud Toolkit to Track Toolkit, your account and data, the tools, and how to get help.",
+    "How Track Toolkit's SoundCloud tools work: merging playlists past 500 tracks, bulk unliking and unfollowing, Set → Playlist. Plus your account, your data and the rename from SoundCloud Toolkit.",
 });
 
 export default function FaqLayout({
