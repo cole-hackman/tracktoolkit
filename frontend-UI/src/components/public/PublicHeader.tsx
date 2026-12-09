@@ -3,6 +3,7 @@ import { BrandWordmark } from "@/components/brand/Logo";
 
 const LINKS = [
   { href: "/tools/", label: "Tools" },
+  { href: "/guides/", label: "Guides" },
   { href: "/faq/", label: "FAQ" },
 ];
 

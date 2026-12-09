@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SupportLink } from "@/components/SupportLink";
+import { GUIDES, guidePath } from "@/lib/guides";
 import { TOOL_PAGES } from "@/lib/tool-pages";
 
 const linkClass = "inline-flex min-h-6 items-center transition-colors hover:text-foreground";
@@ -22,7 +23,7 @@ function Column({ title, children }: { title: string; children: React.ReactNode 
 }
 
 /**
- * The public pages' footer: the tool pages and the site pages.
+ * The public pages' footer: the tool pages, the guides and the site pages.
  * Lists only pages that exist publicly — the tools themselves are behind
  * sign-in and `noindex`, so a crawler is sent to their public pages instead.
  */
@@ -44,6 +45,15 @@ export function SiteFooter() {
                 All tools
               </Link>
             </li>
+          </Column>
+          <Column title="Guides">
+            {GUIDES.map((guide) => (
+              <li key={guide.slug}>
+                <Link href={guidePath(guide)} className={linkClass}>
+                  {guide.heading}
+                </Link>
+              </li>
+            ))}
           </Column>
           <Column title="Track Toolkit">
             {SITE_LINKS.map((link) => (
