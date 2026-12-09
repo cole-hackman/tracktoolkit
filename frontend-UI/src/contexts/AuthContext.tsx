@@ -28,7 +28,12 @@ const stringList = (value: unknown): string[] =>
 interface AuthContextType {
   isAuthenticated: boolean;
   user: User | null;
-  login: () => void;
+  /**
+   * Start SoundCloud sign-in. `redirectPath` is where to land afterwards
+   * (the server re-checks it with `safePostLoginPath`); without one the
+   * callback lands on the dashboard.
+   */
+  login: (redirectPath?: string) => void;
   logout: () => void;
   loading: boolean;
   apiUnreachable: boolean;
@@ -106,9 +111,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const login = () => {
+  const login = (redirectPath?: string) => {
     // Redirect to server login endpoint
-    window.location.href = `${API_BASE}/api/auth/login`;
+    const query = redirectPath ? `?redirect_path=${encodeURIComponent(redirectPath)}` : "";
+    window.location.href = `${API_BASE}/api/auth/login${query}`;
   };
 
   const logout = async () => {
