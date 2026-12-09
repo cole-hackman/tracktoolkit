@@ -4,6 +4,9 @@ import Image from "next/image";
 import { BrandWordmark } from "@/components/brand/Logo";
 import Link from "next/link";
 import { StructuredData } from "@/components/StructuredData";
+import { LANDING_FAQS } from "@/lib/faq";
+import { NAV_LINKS } from "@/lib/nav";
+import { tracksLabel, usePublicStats, usersLabel } from "@/lib/public-stats";
 import { SupportLink } from "@/components/SupportLink";
 import { Button, Card } from "@/components/ui";
 import { FlickeringGrid } from "@/components/ui/FlickeringGrid";
@@ -26,36 +29,19 @@ import {
   Settings,
   LogIn,
   ArrowRight,
+  ListOrdered,
+  Search,
+  Repeat,
 } from "lucide-react";
 
-// FAQ data — trimmed teaser for the landing page. The full list (including
-// the rest of the rename questions) lives on /faq, which is also the only
-// page that emits FAQPage JSON-LD for this content.
-const faqs = [
-  {
-    question: "Is Track Toolkit the same as SC Toolkit?",
-    answer:
-      "Yes — same product, same tools, same account and data. We just had to change the name.",
-    linkHref: "/faq/#rebrand",
-    linkLabel: "Read the rebrand FAQ",
-  },
-  {
-    question: "Is Track Toolkit free to use?",
-    answer: "Yes, Track Toolkit is completely free to use. We provide powerful playlist management and social tools at no cost to help you organize your SoundCloud music."
-  },
-  {
-    question: "Do I need a SoundCloud Go+ or Pro subscription?",
-    answer: "No! Track Toolkit works with all SoundCloud accounts, including free ones. You do not need a paid subscription to use any of our features."
-  },
-  {
-    question: "How secure is my SoundCloud account?",
-    answer: "Your account security is our top priority. We use official SoundCloud OAuth authentication, which means we never see or store your password. We only request the minimum permissions needed to manage your playlists, and all tokens are encrypted at rest with AES-256-GCM."
-  },
-  {
-    question: "Can I merge playlists with more than 500 tracks?",
-    answer: "Yes! When merging playlists that exceed 500 tracks, Track Toolkit automatically splits them into multiple playlists (e.g., Part 1/3, Part 2/3, Part 3/3) so you don't lose a single track."
-  }
-];
+// The landing page's FAQ teaser is a few entries of the /faq list
+// (`LANDING_FAQS` in lib/faq.ts), so the two cannot say different things.
+// /faq is the only page that emits FAQPage JSON-LD for this content.
+const faqs = LANDING_FAQS;
+
+// Every tool in the sidebar except the dashboard, so the count in "How it
+// works" follows nav.ts instead of going stale.
+const TOOL_COUNT = NAV_LINKS.filter((link) => link.href !== "/dashboard").length;
 
 // Features data — rendered in the features grid and used for SEO copy
 const features = [
@@ -78,7 +64,7 @@ const features = [
     title: "Playlist Modifier",
     href: "/playlist-modifier",
     badge: undefined,
-    description: "Reorder tracks, remove unwanted songs, and sort by title, artist, date, duration, or BPM."
+    description: "Reorder tracks, remove the ones you don't want, shuffle, and move or copy tracks into another playlist."
   },
   {
     icon: Download,
@@ -89,7 +75,7 @@ const features = [
   },
   {
     icon: Radio,
-    title: "Activity to Playlist",
+    title: "Activity → Playlist",
     href: "/activity-to-playlist",
     badge: undefined,
     description: "Save recently posted tracks from artists you follow before they get buried in your feed."
@@ -110,7 +96,7 @@ const features = [
   },
   {
     icon: HeartPulse,
-    title: "Playlist Health Check",
+    title: "Health Check",
     href: "/playlist-health-check",
     badge: undefined,
     description: "Scan playlists for blocked, deleted, or unstreamable tracks — and remove them in one pass."
@@ -121,6 +107,27 @@ const features = [
     href: "/link-resolver",
     badge: undefined,
     description: "Paste any SoundCloud URL and get instant structured metadata for tracks, playlists, and profiles."
+  },
+  {
+    icon: ListOrdered,
+    title: "Set → Playlist",
+    href: "/set-to-playlist",
+    badge: undefined,
+    description: "Paste a DJ set's tracklist and get it back as one playlist, in set order, with the tracklist in the description."
+  },
+  {
+    icon: Search,
+    title: "Keyword Search",
+    href: "/playlist-keyword-search",
+    badge: undefined,
+    description: "Find a track or artist across all your playlists, then remove every match at once or copy them into another playlist."
+  },
+  {
+    icon: Repeat,
+    title: "Repost Manager",
+    href: "/repost-manager",
+    badge: undefined,
+    description: "Browse your reposted tracks and playlists and remove old reposts in bulk."
   }
 ];
 
@@ -146,7 +153,7 @@ const benefits = [
   "Turn liked tracks or activity feed into organized playlists",
   "Download tracks with available download or purchase links",
   "Manage your following list — find who doesn't follow back",
-  "Bulk operations: unlike tracks, unfollow users, resolve links",
+  "Bulk operations: unlike tracks, unfollow users, remove reposts",
   "Smart playlist health checks for blocked or deleted tracks",
   "Dark and light theme to match your preference",
   "100% free with secure OAuth — your password is never stored"
@@ -165,17 +172,18 @@ const steps = [
     icon: Settings,
     title: "Organize",
     description:
-      "Use 10+ powerful tools to merge, sort, clean, and manage your library",
+      `Pick from ${TOOL_COUNT} tools to merge, sort, clean, and manage your library`,
   },
   {
     step: "3",
     icon: Music,
     title: "Enjoy",
-    description: "Export your organized playlists back to SoundCloud instantly",
+    description: "Changes land in your SoundCloud account right away — no export step",
   },
 ];
 
 export default function Home() {
+  const stats = usePublicStats();
   const scrollToFeatures = () => {
     const el = document.getElementById("features");
     if (!el) return;
@@ -323,15 +331,17 @@ export default function Home() {
         {/* Social proof / trust bar */}
         <section className="border-y border-border/60 bg-surface px-4 py-6 sm:px-6">
           <div className="mx-auto max-w-5xl">
-            <p className="mb-6 text-center text-sm font-semibold uppercase tracking-wider text-muted-foreground sm:text-base">
-              Trusted by 3,500+ SoundCloud users
+            <p className="mb-6 flex flex-col items-center gap-1 text-center text-sm font-semibold uppercase tracking-wider text-muted-foreground sm:flex-row sm:justify-center sm:gap-3 sm:text-base">
+              <span>Trusted by {usersLabel(stats.lifetimeUsers)} SoundCloud users</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span>{tracksLabel(stats.tracksProcessed)} tracks processed</span>
             </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 { icon: Lock, label: "Secure OAuth", description: "Official SoundCloud login" },
                 { icon: Shield, label: "No password storage", description: "Tokens encrypted at rest" },
                 { icon: Heart, label: "Loved by curators", description: "Playlists without the chaos" },
-                { icon: Layers, label: "Playlist safe", description: "Originals stay untouched" },
+                { icon: Layers, label: "Playlist safe", description: "New playlist by default" },
               ].map((item, i) => (
                 <div
                   key={i}
@@ -565,12 +575,12 @@ export default function Home() {
                     <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                       {faq.answer}
                     </p>
-                    {faq.linkHref && faq.linkLabel && (
+                    {faq.link && (
                       <Link
-                        href={faq.linkHref}
+                        href={faq.link.href}
                         className="mt-2 inline-block text-sm font-medium text-foreground underline underline-offset-2 transition hover:text-primary-text"
                       >
-                        {faq.linkLabel}
+                        {faq.link.label}
                       </Link>
                     )}
                   </div>

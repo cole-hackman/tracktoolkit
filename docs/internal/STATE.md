@@ -197,6 +197,7 @@ Previously (still true): Droploud and Cobrand gates are merged and live
    your account exists", and the policy has a dated Changes entry. Deployed
    with this branch: nothing already deleted comes back. The landing page still
    says "3,500+ SoundCloud users", which is under the new 4,736 and still true.
+   (2026-12-09: the landing page now reads `/api/stats/public`; see Decisions.)
 
 ### 2026-11-10 (one resolver, PR #113)
 Link Resolver and Batch Link Resolver are one page, `/link-resolver`
@@ -531,6 +532,14 @@ resolver. Admin labels for `batch-resolver` stay, for old rows.
    only then may the two legacy icon files go.
 
 ## Decisions
+### From the 2026-12-09 home-stats-and-FAQ session
+- **Landing figures come from `/api/stats/public` at runtime**, over a
+  snapshot baked into the HTML (`lib/public-stats.ts`), and round down. Not
+  baked at build time: the build would depend on production being reachable,
+  and the page would go stale again between deploys.
+- **The FAQ is one list, `lib/faq.ts`**: `/faq` renders all of it and its
+  FAQPage JSON-LD, and the landing teaser picks entries from it.
+
 ### From the 2026-11-23 experiments session
 - **Flags are configured by App Service settings, not a database row**: it is
   what every other runtime switch here is, and it puts no read on the request

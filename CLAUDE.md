@@ -209,6 +209,13 @@ max-age=3600` — so the figures move once a day, when the retention job writes
 them. A counter not written yet is `null`, never 0. Anything added to this
 response is published, so keep it to all-time aggregates.
 
+**The landing page reads it too** (`frontend-UI/src/lib/public-stats.ts`):
+the static HTML carries `PUBLIC_STATS_SNAPSHOT` (crawlers, no JavaScript) and
+the page swaps in the live figures after load, field by field, keeping the
+snapshot for a `null`, a failed request or a malformed body. Labels round
+**down** ("4,900+", "3.3 million+"), never up. Refresh the snapshot when it
+falls far behind; `e2e/home-stats-faq.spec.ts` covers both paths.
+
 **The admin console's all-time tiles read these same two rows**
 (`/api/admin/stats`: `totalUsers` always, `tracksProcessed` when
 `period=all`), so the README and the dashboard cannot disagree.
