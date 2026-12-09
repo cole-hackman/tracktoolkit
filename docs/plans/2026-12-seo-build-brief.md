@@ -26,17 +26,17 @@ Read these before writing code, in this order:
    `post_login_path` handling in `server/routes/auth.js`
    (`safePostLoginPath`).
 
-You start on branch `feat/home-stats-faq` (PR #136, not yet merged). It
-holds the plan, the `lib/faq.ts` single source and the landing-page
-changes this work builds on.
+PR #136 (the plan, the `lib/faq.ts` single source and the landing-page
+changes this work builds on) was merged to `main` on 2026-12-09. This
+brief was committed after that merge, on `feat/home-stats-faq` only.
 </context>
 
 <task>
 Build plan sections 1 to 5 on a new branch `feat/seo-tool-pages`, cut from
-`origin/feat/home-stats-faq`, and open one PR. If #136 has been merged to
-`main` by the time you open it, base the PR on `main`; otherwise base it
-on `feat/home-stats-faq` and say in the description that it stacks on
-#136.
+`origin/main`, and open one PR against `main`. Make its first commit this
+brief, taken from the old branch
+(`git checkout origin/feat/home-stats-faq -- docs/plans/2026-12-seo-build-brief.md`),
+so the brief lands on `main` with the work.
 
 1. **Five public tool pages** (plan section 1): Combine, Likes →
    Playlist, Like Manager, Following Manager, Set → Playlist. One shared
@@ -131,9 +131,9 @@ the new URLs).
    change per commit. No mention of Claude, AI or any tool, no
    Co-Authored-By, no "Generated with" line, no emoji. PR description
    under about ten lines plus Cole's checklist.
-5. Stop at the open PR. Do not merge it and do not push to `main` or to
-   `feat/home-stats-faq`: merging to `main` deploys, and the project has
-   no ship policy on `main` yet.
+5. Stop at the open PR. Do not merge it and do not push to `main`:
+   merging to `main` deploys, and the project has no ship policy on
+   `main` yet.
 
 Report back with the PR link first, then each result labelled verified,
 local only, or not done, the screenshots Cole needs to take, and any
