@@ -34,11 +34,11 @@
 
 <p align="center">
   <sub>
-    ✅ 97% of operations succeed ·
+    ✅ 96% of 24,982 tool runs succeed ·
     🧰 20 tools on one dashboard ·
     🧑‍💻 Built and run solo
     <br>
-    <i>The users and tracks badges are live and update daily. The success rate is from the production admin dashboard, September 2026.</i>
+    <i>The users and tracks badges are live and update daily. The success rate is from the production admin dashboard, December 2026.</i>
   </sub>
 </p>
 
