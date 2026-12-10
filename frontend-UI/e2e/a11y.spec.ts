@@ -26,6 +26,18 @@ const PAGES: PageCase[] = [
   { path: "/terms/" },
   { path: "/privacy/" },
   { path: "/accessibility/" },
+  // Public tool pages and guides (lib/tool-pages.ts, lib/guides.ts).
+  { path: "/tools/" },
+  { path: "/tools/combine-playlists/" },
+  { path: "/tools/likes-to-playlist/" },
+  { path: "/tools/like-manager/" },
+  { path: "/tools/following-manager/" },
+  { path: "/tools/set-to-playlist/" },
+  { path: "/guides/" },
+  { path: "/guides/soundcloud-500-track-playlist-limit/" },
+  { path: "/guides/remove-unavailable-tracks-from-soundcloud-playlists/" },
+  { path: "/guides/1001tracklists-to-soundcloud-playlist/" },
+  { path: "/guides/export-soundcloud-likes/" },
   { path: "/login/" },
   // Public, reached from the Chrome extension's OAuth hand-off.
   { path: "/extension/connected/" },

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { StructuredData } from "@/components/StructuredData";
 import { SupportLink } from "@/components/SupportLink";
+import { FaqAnswer, FaqDetails, FaqList } from "@/components/public/FaqItems";
+import { SiteFooter } from "@/components/public/SiteFooter";
 import {
   ACCOUNT_FAQS,
   ALL_FAQS,
@@ -11,56 +13,16 @@ import {
   REBRAND_FAQS,
   SUPPORT_FAQS,
   TOOL_FAQS,
-  type FaqEntry,
-  type FaqLink,
 } from "@/lib/faq";
 
 // The questions and answers live in lib/faq.ts, which the landing page's
 // teaser reads too. Every entry below is also in the FAQPage JSON-LD
-// (`ALL_FAQS`); e2e/faq.spec.ts fails if the page and the JSON-LD disagree.
+// (`ALL_FAQS`); e2e/home-stats-faq.spec.ts fails if the page and the JSON-LD disagree.
+// An answer about a tool that has a public page links to it
+// (`subjectOf` in lib/tool-pages.ts); the JSON-LD carries the text only.
 
 const inlineLinkClass =
   "font-medium text-foreground underline underline-offset-2 transition hover:text-primary-text";
-
-function AnswerLink({ link }: { link?: FaqLink }) {
-  if (!link) return null;
-  return (
-    <p className="mt-2">
-      <Link href={link.href} className={inlineLinkClass}>
-        {link.label}
-      </Link>
-    </p>
-  );
-}
-
-function FaqDetails({ question, children }: { question: string; children: React.ReactNode }) {
-  return (
-    <details className="group rounded-xl border border-border/70 bg-surface/80">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 font-semibold text-foreground sm:px-6">
-        <span className="text-left text-sm sm:text-base">{question}</span>
-        <span className="shrink-0 text-lg text-muted-foreground transition-transform group-open:rotate-45" aria-hidden="true">
-          +
-        </span>
-      </summary>
-      <div className="px-4 pb-4 pt-0 text-sm leading-relaxed text-muted-foreground sm:px-6 sm:pb-5 sm:text-base">
-        {children}
-      </div>
-    </details>
-  );
-}
-
-function FaqList({ faqs }: { faqs: FaqEntry[] }) {
-  return (
-    <>
-      {faqs.map((faq) => (
-        <FaqDetails key={faq.question} question={faq.question}>
-          <p>{faq.answer}</p>
-          <AnswerLink link={faq.link} />
-        </FaqDetails>
-      ))}
-    </>
-  );
-}
 
 export default function FaqPage() {
   return (
@@ -84,8 +46,8 @@ export default function FaqPage() {
               Frequently asked questions
             </h1>
             <p className="mb-10 max-w-2xl text-muted-foreground leading-relaxed">
-              Answers about the rename from SoundCloud Toolkit (SC Toolkit) to
-              Track Toolkit, your account and data, the tools, and how to get
+              Answers about the tools, your account and data, the rename from
+              SoundCloud Toolkit (SC Toolkit) to Track Toolkit, and how to get
               help.
             </p>
 
@@ -100,8 +62,7 @@ export default function FaqPage() {
                       {faq.question}
                     </h3>
                     <div className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                      <p>{faq.answer}</p>
-                      <AnswerLink link={faq.link} />
+                      <FaqAnswer faq={faq} toolPages />
                     </div>
                   </div>
                 ))}
@@ -113,7 +74,7 @@ export default function FaqPage() {
                 Accounts and login
               </h2>
               <div className="space-y-3">
-                <FaqList faqs={ACCOUNT_FAQS} />
+                <FaqList faqs={ACCOUNT_FAQS} toolPages />
               </div>
             </section>
 
@@ -121,8 +82,20 @@ export default function FaqPage() {
               <h2 className="text-2xl font-bold mb-5 text-foreground">
                 The tools
               </h2>
+              <p className="mb-5 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Some of the tools also have a page of their own, with how they
+                work and their limits:{" "}
+                <Link href="/tools/" className={inlineLinkClass}>
+                  see the tools
+                </Link>
+                . For common problems, read the{" "}
+                <Link href="/guides/" className={inlineLinkClass}>
+                  guides
+                </Link>
+                .
+              </p>
               <div className="space-y-3">
-                <FaqList faqs={TOOL_FAQS} />
+                <FaqList faqs={TOOL_FAQS} toolPages />
               </div>
             </section>
 
@@ -131,7 +104,7 @@ export default function FaqPage() {
                 Your data
               </h2>
               <div className="space-y-3">
-                <FaqList faqs={PRIVACY_FAQS} />
+                <FaqList faqs={PRIVACY_FAQS} toolPages />
               </div>
             </section>
 
@@ -143,10 +116,7 @@ export default function FaqPage() {
                 <FaqDetails question={SUPPORT_FAQS[0].question}>
                   <p>
                     Use the{" "}
-                    <Link
-                      href="/feedback/"
-                      className="font-medium text-foreground underline underline-offset-2 transition hover:text-primary-text"
-                    >
+                    <Link href="/feedback/" className={inlineLinkClass}>
                       feedback form
                     </Link>{" "}
                     to send a bug report or feature request — it&apos;s the
@@ -173,6 +143,7 @@ export default function FaqPage() {
           </article>
         </div>
       </main>
+      <SiteFooter />
     </>
   );
 }

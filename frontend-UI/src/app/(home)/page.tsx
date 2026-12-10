@@ -7,7 +7,8 @@ import { StructuredData } from "@/components/StructuredData";
 import { LANDING_FAQS } from "@/lib/faq";
 import { NAV_LINKS } from "@/lib/nav";
 import { tracksLabel, usePublicStats, usersLabel } from "@/lib/public-stats";
-import { SupportLink } from "@/components/SupportLink";
+import { SiteFooter } from "@/components/public/SiteFooter";
+import { toolPageForHref } from "@/lib/tool-pages";
 import { Button, Card } from "@/components/ui";
 import { FlickeringGrid } from "@/components/ui/FlickeringGrid";
 import { ShimmerButton } from "@/components/ui/ShimmerButton";
@@ -381,8 +382,12 @@ export default function Home() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map((item) => (
-                <Link key={item.href} href={item.href} className="block h-full">
+              {features.map((item) => {
+                // A tool with a public page links there (indexable, and its
+                // Connect button leads into the tool); the rest open the tool.
+                const publicPage = toolPageForHref(item.href);
+                return (
+                <Link key={item.href} href={publicPage?.path ?? item.href} className="block h-full">
                   <Card
                     interactive
                     className="h-full p-5 transition-all hover:border-primary/60"
@@ -404,11 +409,12 @@ export default function Home() {
                       {item.description}
                     </p>
                     <span className="mt-3 inline-block text-[11px] font-medium text-primary-text">
-                      Open →
+                      {publicPage ? "Learn more →" : "Open →"}
                     </span>
                   </Card>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
@@ -599,59 +605,7 @@ export default function Home() {
         </section>
         </main>
 
-        {/* Footer */}
-        <footer className="border-t border-border/60 bg-background/90 px-4 py-10 sm:px-6">
-          <div className="mx-auto max-w-6xl">
-            <div className="flex flex-col items-center justify-between gap-4 text-xs text-muted-foreground sm:flex-row sm:text-sm">
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-                <Link
-                  href="/about"
-                  className="hover:text-foreground transition-colors"
-                >
-                  About
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/faq"
-                  className="hover:text-foreground transition-colors"
-                >
-                  FAQ
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/terms"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Terms
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/privacy"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Privacy
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/accessibility"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Accessibility
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <SupportLink className="hover:text-foreground transition-colors underline underline-offset-2">
-                  Contact
-                </SupportLink>
-              </div>
-              <div className="text-center sm:text-right">
-                <p>Track Toolkit is not affiliated with SoundCloud.</p>
-                <p className="mt-1">
-                  © {new Date().getFullYear()} Track Toolkit. All rights reserved.
-                </p>
-              </div>
-            </div>
-          </div>
-        </footer>
+        <SiteFooter />
       </div>
     </>
   );

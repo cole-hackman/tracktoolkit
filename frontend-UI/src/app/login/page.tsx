@@ -8,8 +8,18 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Card, LoadingSpinner, Button } from "@/components/ui";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { SupportLink } from "@/components/SupportLink";
+import { loginNextPath } from "@/lib/login-next";
+import { NAV_LINKS } from "@/lib/nav";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "";
+
+/** The tool a public tool page asked to open after sign-in, if any. */
+function nextPath(): string | null {
+  return typeof window === "undefined" ? null : loginNextPath(
+        window.location.search,
+        NAV_LINKS.map((link) => link.href),
+      );
+}
 
 export default function LoginPage() {
   const { isAuthenticated, loading, login, apiUnreachable, retryAuth } = useAuth();
@@ -18,7 +28,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!loading && isAuthenticated) {
-      router.push("/dashboard");
+      router.push(nextPath() ?? "/dashboard");
     }
   }, [isAuthenticated, loading, router]);
 
@@ -44,7 +54,7 @@ export default function LoginPage() {
       // Ignore errors
     }
     try {
-      login();
+      login(nextPath() ?? undefined);
     } finally {
       setPrewarming(false);
     }

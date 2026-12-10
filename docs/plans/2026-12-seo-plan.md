@@ -1,6 +1,8 @@
 # Search traffic plan (2026-12-09)
 
-Status: proposal. Nothing here is built. Build only after Cole says so.
+Status: sections 1 to 5 built on `feat/seo-tool-pages` (2026-12-09), at
+Cole's request; section 6 and Measuring are Cole's. Each section below
+carries its own status line.
 
 ## Recommendation
 
@@ -42,6 +44,15 @@ does not fix the missing page for each thing the product does.
 
 ### 1. Per-tool public pages (the recommendation)
 
+**Status: built.** Five pages at `/tools/<slug>/` (`combine-playlists`,
+`likes-to-playlist`, `like-manager`, `following-manager`,
+`set-to-playlist`) plus a `/tools/` index, from `lib/tool-pages.ts` (keyed
+by the `NAV` href; the build fails if a name drifts from `NAV`) and one
+`components/public/ToolPage.tsx`. Connect goes to `/login/?next=<tool>/`,
+which the login page passes to `/api/auth/login` as `redirect_path`; no
+server change. Screenshot slot is null on every page until Cole takes real
+ones.
+
 One static page per tool at a stable public path, for example
 `/tools/combine-playlists/`, outside `(app)` so it is indexable. Each page:
 
@@ -81,6 +92,11 @@ data module. No server change: Express already serves any route in `out/`.
 
 ### 2. Internal linking (small, do with 1)
 
+**Status: built.** Home feature cards, tool pages to each other and to
+`/faq/`, `/faq/` answers to the tool they are about (`subjectOf`), and a
+shared footer (`components/public/SiteFooter.tsx`) with Tools and Guides
+columns on the home page, `/faq/`, the tool pages and the guides.
+
 - The home page's feature cards link to `/combine` and friends, which are
   `noindex` pages behind sign-in. Point them at the public tool pages instead;
   the public page's button then leads into the tool.
@@ -89,6 +105,10 @@ data module. No server change: Express already serves any route in `out/`.
 - Footer: a "Tools" column listing the public tool pages.
 
 ### 3. Guides, only for problem searches (after 1, and only a few)
+
+**Status: built**, all four, without waiting for Search Console data (Cole
+asked for the whole plan). Under `/guides/` with an index; registry in
+`lib/guides.ts`.
 
 Not a dated blog. A handful of evergreen guides under `/guides/` for searches
 that describe a problem rather than a tool, each ending in the tool that
@@ -106,6 +126,10 @@ do not.
 
 ### 4. Structured data
 
+**Status: built.** BreadcrumbList on the tool pages and guides (from the
+same list as the visible trail). FAQPage on `/faq/` and SoftwareApplication
+with its free Offer unchanged; no `aggregateRating`, no HowTo.
+
 - Keep FAQPage on `/faq/`, but expect nothing from it in search results:
   since August 2023 Google shows FAQ rich results only for well-known
   government and health sites. It still costs nothing and other engines and
@@ -117,6 +141,13 @@ do not.
 - HowTo markup is no longer shown by Google (2023); skip it.
 
 ### 5. Small fixes worth doing anyway
+
+**Status: built.** `/faq/` description leads with the tools. `sitemap.xml`
+is generated at build time (`app/sitemap.ts`) from `lib/public-pages.ts`,
+whose `lastmod` dates sit beside a fingerprint of each page's text;
+`e2e/seo.spec.ts` fails when the text changes and the entry does not.
+`llms.txt` lists Set → Playlist, Repost Manager, the tool pages and guides.
+The playlist footer is unchanged.
 
 - `/faq/` meta description still leads with the rename. Lead with the tools
   and keep the old names (the decision allows them in this title and
@@ -132,12 +163,16 @@ do not.
 
 ### 6. Off-site (Cole, not code)
 
+**Status: Cole's.**
+
 Answer the recurring Reddit and forum threads about the 500-track limit,
 bulk unliking and follow-back checking with a link to the matching tool page;
 a tool page is a better link target than the home page. The README badges
 already link the live site.
 
 ## Measuring, without analytics
+
+**Status: Cole's.**
 
 - **Google Search Console** (verification file is already in `public/`):
   impressions, clicks and queries per page. This is the scorecard for every
