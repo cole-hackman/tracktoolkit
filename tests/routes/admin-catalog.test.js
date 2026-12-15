@@ -42,7 +42,6 @@ jest.unstable_mockModule('../../server/middleware/auth.js', () => ({
 }));
 
 const { default: adminRoutes } = await import('../../server/routes/admin.js');
-const { clearCatalogCaches } = await import('../../server/lib/catalog-reads.js');
 
 const app = express();
 app.use(express.json()); // mirrors prod: express.json() is the ONLY body parser
@@ -52,7 +51,6 @@ const ORIGINAL_ADMIN_IDS = process.env.ADMIN_IDS;
 beforeEach(() => {
   process.env.ADMIN_IDS = '111';
   queryRaw.mockReset();
-  clearCatalogCaches();
   betaFindMany.mockReset().mockResolvedValue([]);
   enrichTrackIds.mockReset();
   logOperation.mockClear();
@@ -165,12 +163,7 @@ describe('catalog listings', () => {
   test('artists and daily answer the documented shapes', async () => {
     queryRaw
       .mockResolvedValueOnce([{ artist_key: '9', artistName: 'Kaito', artistId: 9, tracks: 4, touches: 12, notPlayable: 1, unresolved: 0, notPlayablePct: 25, last_touched: null }])
-      // With no search the total is the cached catalog-wide artist count:
-      // access x resolve, genres, distinct artists, playlists.
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ artists: 1 }])
-      .mockResolvedValueOnce([{ count: 0 }]);
+      .mockResolvedValueOnce([{ total: 1 }]);
     const artists = await request(app).get('/api/admin/catalog/artists?period=30d&sort=notPlayable');
     expect(artists.status).toBe(200);
     expect(artists.body.total).toBe(1);
@@ -265,65 +258,5 @@ describe('CSV formula guard', () => {
     expect(body).toContain('"\'=cmd|""/c calc""!A1"');
     // A lone CR stays inside its quoted field instead of splitting the row.
     expect(body).toContain('"line\rbreak"');
-  });
-});
-
-describe('catalog caching', () => {
-  const stats = () => queryRaw
-    .mockResolvedValueOnce([{ access: 'playable', resolveStatus: 'resolved', count: 3 }, { access: null, resolveStatus: 'pending', count: 1 }])
-    .mockResolvedValueOnce([{ genre: 'house', count: 4 }])
-    .mockResolvedValueOnce([{ artists: 2 }])
-    .mockResolvedValueOnce([{ count: 5 }]);
-
-  test('the summary computes the table figures once and serves them from cache', async () => {
-    stats().mockResolvedValueOnce([{ touch_events: 7, distinct_tracks: 3 }]);
-    const first = await request(app).get('/api/admin/catalog/summary?period=7d');
-    expect(first.status).toBe(200);
-    expect(first.body).toEqual({
-      period: '7d',
-      totalTracks: 4,
-      totalArtists: 2,
-      totalPlaylists: 5,
-      accessBreakdown: { playable: 3, unknown: 1 },
-      resolveBreakdown: { resolved: 3, pending: 1 },
-      genreBreakdown: [{ genre: 'house', count: 4 }],
-      periodTouchEvents: 7,
-      periodDistinctTracks: 3,
-    });
-    expect(queryRaw).toHaveBeenCalledTimes(5);
-
-    // Another period reuses the table figures and asks only for its touches.
-    queryRaw.mockResolvedValueOnce([{ touch_events: 70, distinct_tracks: 30 }]);
-    const second = await request(app).get('/api/admin/catalog/summary?period=all');
-    expect(second.body.totalTracks).toBe(4);
-    expect(second.body.periodTouchEvents).toBe(70);
-    expect(queryRaw).toHaveBeenCalledTimes(6);
-
-    // The same request again is answered from memory.
-    await request(app).get('/api/admin/catalog/summary?period=all');
-    expect(queryRaw).toHaveBeenCalledTimes(6);
-  });
-
-  test('a re-resolve drops the cached figures', async () => {
-    stats().mockResolvedValueOnce([{ touch_events: 1, distinct_tracks: 1 }]);
-    await request(app).get('/api/admin/catalog/summary?period=7d');
-    expect(queryRaw).toHaveBeenCalledTimes(5);
-
-    enrichTrackIds.mockResolvedValueOnce({ candidates: 1, fetched: 1, missing: 0 });
-    await request(app).post('/api/admin/catalog/re-resolve').send({ trackIds: [10] });
-
-    stats().mockResolvedValueOnce([{ touch_events: 1, distinct_tracks: 1 }]);
-    await request(app).get('/api/admin/catalog/summary?period=7d');
-    expect(queryRaw).toHaveBeenCalledTimes(10);
-  });
-
-  test('a failed load is not cached', async () => {
-    queryRaw.mockRejectedValueOnce(new Error('pool timeout'));
-    const failed = await request(app).get('/api/admin/catalog/summary?period=7d');
-    expect(failed.status).toBe(500);
-    stats().mockResolvedValueOnce([{ touch_events: 1, distinct_tracks: 1 }]);
-    const ok = await request(app).get('/api/admin/catalog/summary?period=7d');
-    expect(ok.status).toBe(200);
-    expect(ok.body.totalTracks).toBe(4);
   });
 });
