@@ -646,6 +646,21 @@ the day-filling helpers (`periodDayCount`, `fillDays`) are shared by
 `/daily` and `/catalog/daily`. `tests/routes/admin-catalog.test.js` covers
 the re-resolve guards, the CSV contract and its formula guard.
 
+**The Catalog listings do not run the plain SQL any more, and they cache.**
+`server/lib/catalog-reads.js` answers summary, tracks (without an action
+filter) and artists through faster shapes: table-wide figures computed one
+query at a time and cached 10 min (stale up to 1 h, refreshed in the
+background), touch-sorted track pages built from the touched rows first,
+column-sorted pages read from `tracks` alone with touch counts attached
+through the GIN index, and the default Artists sort ranked from touches
+first. Every listing is cached 2 min (stale up to 30) by its exact
+parameters, concurrent identical requests share one query, and
+re-resolve clears both caches. CSV exports and `action=` keep the plain
+query. Before, opening Catalog ran about ten multi-second queries at once
+and filled the ten-connection pool. `tests/routes/catalog-reads.integration.test.js`
+compares every sort, order, filter, period and page with the plain SQL on a
+real Postgres (`TT_TEST_DATABASE_URL`); run it after touching either.
+
 **`/feedback/*` and `/feedback-items*` are different tables.** `/feedback/*`
 is the retired SongSwipe beta survey (`BetaSignup`); `/feedback-items*` is the
 live in-app feedback form (`Feedback`). The path spelling is the only thing
