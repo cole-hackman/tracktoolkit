@@ -113,11 +113,19 @@ export function catalogTableStats() {
       ORDER BY 2 DESC
       LIMIT 12
     `;
-    // Exact, and streams in order when tracks_artist_key_idx exists
-    // (docs/sql/2026-catalog-admin-indexes.sql).
+    // Grouped, not COUNT(DISTINCT ...). On its own, COUNT(DISTINCT) makes
+    // the planner walk tracks_artist_key_idx and fetch every row by index
+    // order: 120 s in production with a cold cache (2026-12-15), long enough
+    // that every Catalog view waiting on these figures answered 504. The
+    // grouped form reads the table sequentially (1.2 s warm). COUNT(artist)
+    // skips the one NULL group, as COUNT(DISTINCT) skips NULLs.
     const artistRows = await prisma.$queryRaw`
-      SELECT COUNT(DISTINCT COALESCE("artistId"::text, "artistName"))::int AS artists
-      FROM "tracks"
+      SELECT COUNT(artist)::int AS artists
+      FROM (
+        SELECT COALESCE("artistId"::text, "artistName") AS artist
+        FROM "tracks"
+        GROUP BY 1
+      ) grouped
     `;
     const playlistRows = await prisma.$queryRaw`SELECT COUNT(*)::int AS count FROM "playlists"`;
 
