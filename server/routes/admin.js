@@ -17,6 +17,18 @@ import { heavyOperationRateLimiter } from '../middleware/rateLimiter.js';
 import { enrichTrackIds } from '../lib/enrichment.js';
 import { describeFlags } from '../lib/flags.js';
 import { experimentReadout, rolloutGate, serializeFlagConfig } from '../lib/experiments.js';
+import {
+  artistRollupPage,
+  cachedCatalogRead,
+  catalogTableStats,
+  clearCatalogCaches,
+  periodTouchTotals,
+  touchedArtistPage,
+  trackFilterList,
+  trackListPage,
+  trackTouchesCte,
+  whereOf,
+} from '../lib/catalog-reads.js';
 
 const router = express.Router();
 
@@ -623,48 +635,21 @@ router.get('/catalog/summary', authenticateUser, adminAuth, async (req, res) => 
     const period = validPeriod(req.query.period);
     const cutoff = periodToCutoff(period);
 
-    const [totalsRows, playlistsCount, accessRows, resolveRows, genreRows, touchRows] = await Promise.all([
-      prisma.$queryRaw`
-        SELECT COUNT(*)::int AS tracks,
-               COUNT(DISTINCT COALESCE("artistId"::text, "artistName"))::int AS artists
-        FROM "tracks"
-      `,
-      prisma.playlist.count(),
-      prisma.track.groupBy({ by: ['access'], _count: { id: true } }),
-      prisma.track.groupBy({ by: ['resolveStatus'], _count: { id: true } }),
-      prisma.$queryRaw`
-        SELECT COALESCE("genreNormalized", '(none)') AS genre, COUNT(*)::int AS count
-        FROM "tracks"
-        GROUP BY 1
-        ORDER BY 2 DESC
-        LIMIT 12
-      `,
-      prisma.$queryRaw`
-        SELECT COUNT(*)::int AS touch_events,
-               COUNT(DISTINCT track_id)::int AS distinct_tracks
-        FROM (
-          SELECT (jsonb_array_elements_text(metadata->'trackIds'))::bigint AS track_id
-          FROM operation_logs
-          WHERE "createdAt" >= ${cutoff} AND metadata ? 'trackIds'
-        ) touches
-      `,
-    ]);
-
-    const toCounts = (rows, field) => rows.reduce((acc, row) => {
-      acc[row[field] ?? 'unknown'] = row._count.id;
-      return acc;
-    }, {});
+    // One after the other: the table figures are cached and a cold load
+    // should hold one pooled connection, not six.
+    const table = await catalogTableStats();
+    const touches = await periodTouchTotals(cutoff);
 
     res.json({
       period,
-      totalTracks: totalsRows[0]?.tracks ?? 0,
-      totalArtists: totalsRows[0]?.artists ?? 0,
-      totalPlaylists: playlistsCount,
-      accessBreakdown: toCounts(accessRows, 'access'),
-      resolveBreakdown: toCounts(resolveRows, 'resolveStatus'),
-      genreBreakdown: genreRows.map(g => ({ genre: g.genre, count: Number(g.count) })),
-      periodTouchEvents: Number(touchRows[0]?.touch_events ?? 0),
-      periodDistinctTracks: Number(touchRows[0]?.distinct_tracks ?? 0),
+      totalTracks: table.tracks,
+      totalArtists: table.artists,
+      totalPlaylists: table.playlists,
+      accessBreakdown: table.accessBreakdown,
+      resolveBreakdown: table.resolveBreakdown,
+      genreBreakdown: table.genreBreakdown,
+      periodTouchEvents: touches.touchEvents,
+      periodDistinctTracks: touches.distinctTracks,
     });
   } catch (err) {
     logger.error('[admin/catalog/summary] Error:', safeError(err));
@@ -682,38 +667,6 @@ const CATALOG_SORTS = {
   lastSeen: 't."lastSeenAt"',
   duration: 't."durationMs"',
 };
-
-/** Per-track touch counts in the window from operation_logs.metadata.trackIds. */
-function trackTouchesCte(cutoff, action) {
-  return Prisma.sql`
-    SELECT (jsonb_array_elements_text(metadata->'trackIds'))::bigint AS track_id,
-           COUNT(*) AS touch_count,
-           COUNT(DISTINCT "userId") AS user_count,
-           MAX("createdAt") AS last_touched
-    FROM operation_logs
-    WHERE "createdAt" >= ${cutoff} AND metadata ? 'trackIds'
-      ${action ? Prisma.sql`AND action = ${action}` : Prisma.empty}
-    GROUP BY 1
-  `;
-}
-
-/** WHERE fragment for the track filters shared by the listing, CSV and health views. */
-function trackFilterSql({ genre, artist, access, resolveStatus }) {
-  const filters = [];
-  if (genre) {
-    filters.push(genre === '(none)'
-      ? Prisma.sql`t."genreNormalized" IS NULL`
-      : Prisma.sql`t."genreNormalized" = ${genre}`);
-  }
-  if (artist) filters.push(Prisma.sql`t."artistName" ILIKE ${'%' + artist + '%'}`);
-  if (access) {
-    if (access === 'unknown') filters.push(Prisma.sql`t."access" IS NULL`);
-    else if (access === 'not_playable') filters.push(Prisma.sql`t."access" IN ('blocked', 'preview', 'gone')`);
-    else filters.push(Prisma.sql`t."access" = ${access}`);
-  }
-  if (resolveStatus) filters.push(Prisma.sql`t."resolveStatus" = ${resolveStatus}`);
-  return filters.length > 0 ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty;
-}
 
 /**
  * GET /api/admin/catalog/tracks
@@ -739,19 +692,19 @@ router.get('/catalog/tracks', authenticateUser, adminAuth, async (req, res) => {
     const resolveStatus = strParam(req.query.resolveStatus);
     const action = strParam(req.query.action);
 
-    const touchesCte = trackTouchesCte(cutoff, action);
-    const whereSql = trackFilterSql({ genre, artist, access, resolveStatus });
-
-    // Action filter means "touched by this action" — inner join; otherwise
-    // keep zero-touch catalog rows visible.
-    const joinSql = action
-      ? Prisma.sql`INNER JOIN touches tc ON tc.track_id = t.id`
-      : Prisma.sql`LEFT JOIN touches tc ON tc.track_id = t.id`;
-
+    const filters = trackFilterList({ genre, artist, access, resolveStatus });
+    const whereSql = whereOf(filters);
     const orderSql = Prisma.raw(`${CATALOG_SORTS[sortKey]} ${order} NULLS LAST, t.id ASC`);
 
-    const [rows, countRows] = await Promise.all([
-      prisma.$queryRaw`
+    // The plain query: the CSV export and the action filter use it as is.
+    // Action filter means "touched by this action" — inner join; otherwise
+    // keep zero-touch catalog rows visible.
+    const plainPage = (limit, offset) => {
+      const touchesCte = trackTouchesCte(cutoff, action);
+      const joinSql = action
+        ? Prisma.sql`INNER JOIN touches tc ON tc.track_id = t.id`
+        : Prisma.sql`LEFT JOIN touches tc ON tc.track_id = t.id`;
+      return prisma.$queryRaw`
         WITH touches AS (${touchesCte})
         SELECT t.id, t.title, t."artistName", t."artistId", t.genre, t."genreNormalized",
                t."durationMs", t.access, t."permalinkUrl", t."resolveStatus",
@@ -763,27 +716,40 @@ router.get('/catalog/tracks', authenticateUser, adminAuth, async (req, res) => {
         ${joinSql}
         ${whereSql}
         ORDER BY ${orderSql}
-        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
-      `,
-      csv ? Promise.resolve([{ total: 0 }]) : prisma.$queryRaw`
-        WITH touches AS (${touchesCte})
-        SELECT COUNT(*)::int AS total
-        FROM "tracks" t
-        ${joinSql}
-        ${whereSql}
-      `,
-    ]);
+        LIMIT ${limit} OFFSET ${offset}
+      `;
+    };
 
     if (csv) {
+      const rows = await plainPage(pageSize, 0);
       return sendCsv(res, `catalog-tracks-${period}.csv`, [
         'id', 'title', 'artistName', 'artistId', 'genre', 'genreNormalized', 'durationMs', 'access',
         'resolveStatus', 'permalinkUrl', 'touches', 'users', 'last_touched', 'firstSeenAt', 'lastSeenAt',
       ], rows);
     }
 
+    const result = await cachedCatalogRead('tracks', {
+      cutoff, genre, artist, access, resolveStatus, action, sortKey, order, page, pageSize,
+    }, async () => {
+      if (!action) {
+        return trackListPage({
+          cutoff, filters, sortKey, sortSql: CATALOG_SORTS[sortKey], order, page, pageSize,
+        });
+      }
+      const tracks = await plainPage(pageSize, (page - 1) * pageSize);
+      const countRows = await prisma.$queryRaw`
+        WITH touches AS (${trackTouchesCte(cutoff, action)})
+        SELECT COUNT(*)::int AS total
+        FROM "tracks" t
+        INNER JOIN touches tc ON tc.track_id = t.id
+        ${whereSql}
+      `;
+      return { tracks, total: Number(countRows[0]?.total ?? 0) };
+    });
+
     res.json({
-      tracks: rows,
-      total: Number(countRows[0]?.total ?? 0),
+      tracks: result.tracks,
+      total: result.total,
       page,
       pageSize,
       sort: sortKey,
@@ -807,7 +773,7 @@ router.get('/catalog/daily', authenticateUser, adminAuth, async (req, res) => {
     const period = validPeriod(req.query.period);
     const cutoff = periodToCutoff(period);
 
-    const [trackRows, playlistRows] = await Promise.all([
+    const [trackRows, playlistRows] = await cachedCatalogRead('daily', { cutoff }, () => Promise.all([
       prisma.$queryRaw`
         SELECT DATE_TRUNC('day', "createdAt") AS day,
                COUNT(*)::int AS touches,
@@ -831,7 +797,7 @@ router.get('/catalog/daily', authenticateUser, adminAuth, async (req, res) => {
         GROUP BY day
         ORDER BY day ASC
       `,
-    ]);
+    ]));
 
     const days = periodDayCount(period, cutoff, [...trackRows, ...playlistRows]);
     const daily = fillDays(days, [trackRows, playlistRows], (t, p) => ({
@@ -949,55 +915,36 @@ router.get('/catalog/artists', authenticateUser, adminAuth, async (req, res) => 
     const { csv, page, pageSize, sortKey, order } = listParams(req, ARTIST_SORTS, 'touches');
     const q = strParam(req.query.q);
 
-    const touchesCte = trackTouchesCte(cutoff, null);
-    const whereSql = q
-      ? Prisma.sql`WHERE (t."artistId" IS NOT NULL OR t."artistName" IS NOT NULL) AND t."artistName" ILIKE ${'%' + q + '%'}`
-      : Prisma.sql`WHERE t."artistId" IS NOT NULL OR t."artistName" IS NOT NULL`;
     const orderSql = Prisma.raw(`${ARTIST_SORTS[sortKey]} ${order} NULLS LAST, artist_key ASC`);
 
-    const groupedCte = Prisma.sql`
-      SELECT COALESCE(t."artistId"::text, t."artistName") AS artist_key,
-             MAX(t."artistName") AS artist_name,
-             MIN(t."artistId") AS artist_id,
-             COUNT(*)::int AS tracks,
-             COALESCE(SUM(tc.touch_count), 0)::int AS touches,
-             COUNT(*) FILTER (WHERE t."access" IN ('blocked', 'preview', 'gone'))::int AS not_playable,
-             COUNT(*) FILTER (WHERE t."resolveStatus" <> 'resolved')::int AS unresolved,
-             (COUNT(*) FILTER (WHERE t."access" IN ('blocked', 'preview', 'gone')))::float / COUNT(*) AS not_playable_share,
-             MAX(tc.last_touched) AS last_touched
-      FROM "tracks" t
-      LEFT JOIN touches tc ON tc.track_id = t.id
-      ${whereSql}
-      GROUP BY 1
-    `;
-
-    const [rows, countRows] = await Promise.all([
-      prisma.$queryRaw`
-        WITH touches AS (${touchesCte}), grouped AS (${groupedCte})
-        SELECT artist_key, artist_name AS "artistName", artist_id AS "artistId",
-               tracks, touches, not_playable AS "notPlayable", unresolved,
-               ROUND((not_playable_share * 100)::numeric, 1)::float AS "notPlayablePct",
-               last_touched
-        FROM grouped
-        ORDER BY ${orderSql}
-        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
-      `,
-      csv ? Promise.resolve([{ total: 0 }]) : prisma.$queryRaw`
-        SELECT COUNT(DISTINCT COALESCE(t."artistId"::text, t."artistName"))::int AS total
-        FROM "tracks" t
-        ${whereSql}
-      `,
-    ]);
-
     if (csv) {
+      const rows = await artistRollupPage({ cutoff, q, orderSql, limit: pageSize, offset: 0 });
       return sendCsv(res, `catalog-artists-${period}.csv`, [
         'artistName', 'artistId', 'tracks', 'touches', 'notPlayable', 'notPlayablePct', 'unresolved', 'last_touched',
       ], rows);
     }
 
+    const result = await cachedCatalogRead('artists', { cutoff, q, sortKey, order, page, pageSize }, async () => {
+      const offset = (page - 1) * pageSize;
+      const rows = await touchedArtistPage({ cutoff, q, sortKey, order, page, pageSize })
+        ?? await artistRollupPage({ cutoff, q, orderSql, limit: pageSize, offset });
+      let total;
+      if (!q) {
+        total = (await catalogTableStats()).artists;
+      } else {
+        const countRows = await prisma.$queryRaw`
+          SELECT COUNT(DISTINCT COALESCE(t."artistId"::text, t."artistName"))::int AS total
+          FROM "tracks" t
+          WHERE (t."artistId" IS NOT NULL OR t."artistName" IS NOT NULL) AND t."artistName" ILIKE ${'%' + q + '%'}
+        `;
+        total = Number(countRows[0]?.total ?? 0);
+      }
+      return { rows, total };
+    });
+
     res.json({
-      artists: rows,
-      total: Number(countRows[0]?.total ?? 0),
+      artists: result.rows,
+      total: result.total,
       page,
       pageSize,
       sort: sortKey,
@@ -1024,6 +971,7 @@ router.post('/catalog/re-resolve', authenticateUser, adminAuth, heavyOperationRa
   const startedAt = Date.now();
   try {
     const result = await enrichTrackIds(trackIds, req.accessToken, req.refreshToken, { force: true });
+    clearCatalogCaches();
     void logOperation({
       req,
       action: 'admin-re-resolve',
