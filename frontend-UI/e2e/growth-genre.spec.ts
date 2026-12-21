@@ -49,6 +49,26 @@ test("genre focus select is labelled, described, and audits clean: /growth/", as
   await expectNoHorizontalOverflow(page);
 });
 
+test("the select offers every genre family and sends a newer one: /growth/", async ({ page }) => {
+  await mockApi(page);
+  await pickSeed(page);
+
+  const select = page.getByLabel("Genre focus");
+  const labels = await select.locator("option").allTextContents();
+  // "Any genre" plus the 28 families of the server's genre taxonomy.
+  expect(labels).toHaveLength(29);
+  expect(labels[0]).toBe("Any genre");
+  expect(labels).toEqual(expect.arrayContaining(["House", "Folk", "UK garage", "Rock", "Spoken word"]));
+
+  await select.selectOption("uk-garage");
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.url().includes("/api/growth/discover") && r.method() === "POST"),
+    page.getByRole("button", { name: /Scan Networks/ }).click(),
+  ]);
+  expect((request.postDataJSON() as { genre?: string }).genre).toBe("uk-garage");
+  await expectNoHorizontalOverflow(page);
+});
+
 test("a focused scan sends the genre and shows focus stats and card genres: /growth/", async ({
   page,
 }) => {
