@@ -49,4 +49,61 @@ describe('matchesGenreFocus', () => {
   ])('%s matches %s', (token, slug) => {
     expect(m(token, slug)).toBe(true);
   });
+
+  test.each([
+    ['ukg', 'uk-garage'],
+    ['speed garage', 'uk-garage'],
+    ['hardstyle', 'hard-dance'],
+    ['breakbeat', 'breaks'],
+    ['indie rock', 'rock'],
+    ['country', 'country'],
+    ['dancehall', 'reggae'],
+    ['reggaeton', 'latin'],
+    ['amapiano', 'afro'],
+    ['nu disco', 'disco-funk'],
+    ['bollywood', 'world'],
+    ['film score', 'soundtrack'],
+    ['gospel', 'religious'],
+    ['podcast', 'spoken-word'],
+  ])('%s matches the newer family %s', (token, slug) => {
+    expect(m(token, slug)).toBe(true);
+  });
+
+  test.each([
+    // a broad label next to a specific one counts for both
+    ['dance - house', 'house'],
+    ['dance - house', 'electronic'],
+    // every item of a list counts
+    ['pop/rock', 'pop'],
+    ['pop/rock', 'rock'],
+    ['techno / house', 'house'],
+    // a compound counts toward the family of its other half
+    ['indie pop', 'pop'],
+    ['indie pop', 'indie'],
+    ['latin house', 'latin'],
+    // spellings the old alias list missed
+    ['afrohouse', 'house'],
+    ['hardtechno', 'techno'],
+    ['liquid dnb', 'drum-and-bass'],
+    ['riddim', 'dubstep'],
+  ])('%s matches %s', (token, slug) => {
+    expect(m(token, slug)).toBe(true);
+  });
+
+  test.each([
+    ['witch house', 'house'],
+    ['phonk house', 'house'],
+    ['indie dance', 'indie'],
+    ['garage rock', 'uk-garage'],
+    ['free download', 'house'],
+    ['technology', 'techno'],
+  ])('%s does not match %s', (token, slug) => {
+    expect(m(token, slug)).toBe(false);
+  });
+
+  test('an unknown focus slug, an empty set and a missing set match nothing', () => {
+    expect(m('house', 'not-a-genre')).toBe(false);
+    expect(matchesGenreFocus(new Set(), 'house')).toBe(false);
+    expect(matchesGenreFocus(null, 'house')).toBe(false);
+  });
 });

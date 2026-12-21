@@ -562,12 +562,18 @@ documented as not per-user. Two ways to close some of it, neither built:
 **Genre focus** (`genre` on `POST /growth/discover`, one of
 `GENRE_FOCUS_SLUGS` in `server/lib/genres.js`; the client list is
 `frontend-UI/src/lib/genres.ts` and `tests/genre-list-parity.test.js` fails if
-they drift). SoundCloud users have no genre field, so a candidate's genre is
+they drift). The 28 options are the families of the genre taxonomy in
+`server/lib/genre-taxonomy.json` (about 200 labels and their aliases, plain
+data edited by hand); `server/lib/genre-canon.js` reads it, and
+`tests/genre-canon.test.js` runs about 4,000 reference cases against it.
+SoundCloud users have no genre field, so a candidate's genre is
 only known after its `/users/:id/tracks` lookup. A focus therefore widens that
 lookup from `limit` (default 50) to the top `GENRE_FOCUS_LOOKUP_MAX` (150)
-candidates, keeps those whose recent `genre`/`tag_list` match the slug or an
-alias as a whole word (`deep-house` matches `house`, `housewife` does not),
-and returns the top `limit`. Candidates whose genre could not be established
+candidates, keeps those whose recent `genre`/`tag_list` mention the family
+(`genreFamilies`: a label or alias as whole words, so `deep-house` and
+`Dance - House` match `house` while `housewife` and `witch house` do not;
+every item of a list counts, and a compound such as `indie pop` counts for
+both `indie` and `pop`), and returns the top `limit`. Candidates whose genre could not be established
 are **excluded and counted**, never guessed. `stats` separates `genreChecked`
 (lookups attempted), `genreUnknown` (attempted, no usable genre: failed, no
 tracks, no genre metadata) and `genreSkipped` (the deadline passed before the

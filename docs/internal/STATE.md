@@ -532,6 +532,13 @@ resolver. Admin labels for `batch-resolver` stay, for old rows.
    only then may the two legacy icon files go.
 
 ## Decisions
+### From the 2026-12-20 genre-families session
+- **Growth genre focus offers 28 families and matches through
+  `server/lib/genre-canon.js`** against `server/lib/genre-taxonomy.json`
+  (PR #143 open, not merged). Scope is the Growth focus only: no admin console
+  change, no new column, `tracks.genreNormalized` untouched. The
+  genre-search suggestion chips stay at the first 15. Decided by Cole,
+  2026-12-20.
 ### From the 2026-12-09 home-stats-and-FAQ session
 - **Landing figures come from `/api/stats/public` at runtime**, over a
   snapshot baked into the HTML (`lib/public-stats.ts`), and round down. Not
