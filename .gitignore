@@ -47,6 +47,8 @@ users.csv
 # Local agent/IDE settings (settings.json holds the shared deny rules)
 .claude/*
 !.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
 
 # Root scratch scripts
 /check.js
