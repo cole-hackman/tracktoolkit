@@ -378,11 +378,11 @@ resolver. Admin labels for `batch-resolver` stay, for old rows.
 3. **Carried from #68 (closed), still open:**
    - ~~The extension repair is unpushed~~ Done 2026-11-04: it is in the
      private repo `cole-hackman/tracktoolkit-extension`, and
-     `~/Developer/tracktoolkit-extension-work` is its clone. The Hypeddit
+     `~/Developer/TrackToolkitExtension` is its clone. The Hypeddit
      runner is still local only, because this repo is public.
    - ~~Add the sideloaded extension's ID to `CHROME_EXTENSION_IDS`~~ Done
      2026-10-08: `ckjliacjcpfmjdefabdhicmhmpdckccb`, the unpacked load of
-     `~/Developer/tracktoolkit-extension-work` (v1.5.0). Verified: a CORS
+     `~/Developer/TrackToolkitExtension` (v1.5.0). Verified: a CORS
      preflight from that origin gets 204 with credentials, and a POST passes
      the origin guard (401, no cookie). The ID comes from the folder path, since
      the manifest has no `key`, so moving the folder changes it. The setting is
