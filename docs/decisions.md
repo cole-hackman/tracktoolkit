@@ -66,6 +66,9 @@ Settled choices agents must not undo. Moved word for word from the Decisions sec
   (hero bg), WordRotate (hero), ShimmerButton (CTAs). Meteors, TypingAnimation,
   AnimatedShinyText, AnimatedGradientText, ShineBorder, GlareHover, TextAnimate
   removed from landing but component files kept (2026-07-08).
+  One addition since (Cole, 2026-12-22): the product loop below the trust bar
+  (`components/HeroLoop.tsx`), a silent 16 s video with a pause button that
+  does not start under reduced motion. Still no fourth animation component.
 - Color system: all UI colors via HSL tokens in globals.css; hardcoded hex
   Tailwind classes are not allowed except intentional brand gradients
   (from-[#FF5500] to-[#E64A00]) and the Buy Me a Coffee button (2026-07-08).
@@ -75,6 +78,9 @@ Settled choices agents must not undo. Moved word for word from the Decisions sec
   → login page "Continue with SoundCloud" (2026-07-08).
 - No fabricated social proof: testimonials[] and HERO_SHOT default empty/null
   so nothing fake or broken ships; both are opt-in via real content (2026-07-09).
+  HERO_SHOT is gone (2026-12-22): the product loop took its place. The loop is
+  drawn with the app's own styles and placeholder data, and its frame says
+  "demo with sample data"; it never shows real accounts or tracks.
 - Growth follows are capped server-side (50/24h + 30-min cooldown) and paced;
   auto-like is opt-in; genre affinity outranks follow-back ratio in scoring —
   the feature is positioned as scene discovery, not follow-churn (2026-07-09).
