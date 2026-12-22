@@ -46,3 +46,21 @@ test.describe("with reduced motion", () => {
     expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBe(0);
   });
 });
+
+test("phones get the portrait cut and wider screens the wide one", async ({ page }) => {
+  await page.goto("/");
+  const video = page.locator("video");
+  await expect(video).toHaveJSProperty("paused", false);
+  const phone = page.viewportSize()!.width < 640;
+  const src = await video.evaluate((v: HTMLVideoElement) => new URL(v.currentSrc).pathname);
+  expect(src).toBe(phone ? "/hero-loop-phone.mp4" : "/hero-loop.mp4");
+  const { ratio, poster } = await video.evaluate((v) => {
+    const r = v.getBoundingClientRect();
+    return { ratio: r.width / r.height, poster: getComputedStyle(v).backgroundImage };
+  });
+  expect(ratio).toBeCloseTo(phone ? 20 / 29 : 8 / 5, 1);
+  expect(poster).toContain(phone ? "hero-loop-phone-poster.jpg" : "hero-loop-poster.jpg");
+  // The button never covers the phone cut.
+  const [v, b] = await Promise.all([video.boundingBox(), page.getByRole("button", { name: "Pause the demo" }).boundingBox()]);
+  if (phone) expect(b!.y).toBeGreaterThanOrEqual(v!.y + v!.height - 1);
+});
