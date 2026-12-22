@@ -12,6 +12,7 @@ import {
 } from "@/components/ui";
 import { useListSearch } from "@/lib/list-search";
 import { cn } from "@/lib/utils";
+import { PlaylistCover } from "@/components/playlists/PlaylistCover";
 
 export interface PickerPlaylist {
   id: number;
@@ -257,15 +258,7 @@ export function PlaylistPicker<P extends PickerPlaylist>({
             // says nothing to a screen reader.
             const label = reason ? `${playlist.title} (${reason})` : playlist.title;
             const artwork = (
-              <img
-                src={playlist.coverUrl || playlist.artwork_url || "/brand/icon-192.png"}
-                alt=""
-                width={48}
-                height={48}
-                loading="lazy"
-                decoding="async"
-                className="h-12 w-12 shrink-0 rounded-lg object-cover"
-              />
+              <PlaylistCover playlist={playlist} size={48} className="h-12 w-12 rounded-lg" />
             );
 
             if (mode === "single") {

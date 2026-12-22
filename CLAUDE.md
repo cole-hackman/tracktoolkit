@@ -315,6 +315,28 @@ row). Everything ships at 0%.
   shows it to an admin without enrolling them). Its steps name controls on
   three tool pages; `e2e/first-run.spec.ts` checks those labels still exist.
 
+### Playlist covers (`GET /api/playlists/covers`)
+
+A playlist with no artwork of its own is drawn as a 2x2 grid of its first four
+tracks' artwork (`components/playlists/PlaylistCover.tsx`, used by
+`PlaylistPicker`, `PlaylistChooser` and Combine's selected list; one to three
+tracks show the first alone, none keeps the owner's avatar). The list
+(`/me/playlists?show_tracks=false`) carries no tracks, so the tiles are a
+second read, and it is lazy and bounded on purpose: `authenticateUser,
+validatePlaylistCovers, playlistCoversLimiter` (120/hour per user), ≤20 ids
+per call, only ids in the caller's own cached list, only those without
+`artwork_url`, one `/playlists/{id}/tracks?linked_partitioning=true&limit=4`
+each at `SC_READ_CONCURRENCY`, with no 429 retries: the first 429 stops the
+remaining reads (`rateLimited`, and the unread ids come back in `failed`).
+Covers are remembered for 15 minutes as **one** `requestCache` entry per user
+(that cache is capped for everybody), and `invalidatePlaylistState` clears
+them. The page asks only for covers that have been on screen, observes inside
+the picker's own scroller, and batches the asks until they pause
+(`lib/playlist-covers.ts`); a `failed` id is not cached, so it asks again. **Do not move this into `loadCachedPlaylists`**:
+that is the per-playlist fan-out its comment describes. `limit` is not in
+SoundCloud's spec for that path; the client cuts the response to four as well.
+`tests/routes/playlist-covers.test.js`, `e2e/playlist-cover.spec.ts`.
+
 ### Set → Playlist (`/set-to-playlist`)
 
 Paste a DJ set's tracklist, get one SoundCloud playlist in set order with the
