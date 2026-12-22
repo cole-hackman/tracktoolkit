@@ -55,3 +55,29 @@ export function coverTilesFromTracks(tracks) {
   }
   return tiles;
 }
+
+/** requestCache namespace: one entry per user, holding every cover read. */
+export const PLAYLIST_COVERS_NAMESPACE = 'playlist-covers';
+
+/**
+ * A user's remembered covers: playlist id → tiles. Kept as ONE requestCache
+ * entry per user, not one per playlist: that cache is capped at a few hundred
+ * entries shared by everybody, and a library of artwork-less playlists would
+ * otherwise push other users' likes and playlists out of it. Being in that
+ * cache also means a disconnect or an account deletion clears it
+ * (`invalidateUser`), and a playlist mutation does (`invalidatePlaylistState`).
+ */
+export function readCachedCovers(cache, userId, now = Date.now()) {
+  const stored = cache.get(PLAYLIST_COVERS_NAMESPACE, userId, 'default');
+  const fresh = new Map();
+  if (stored instanceof Map) {
+    for (const [id, entry] of stored) {
+      if (entry && entry.expiresAt > now) fresh.set(id, entry);
+    }
+  }
+  return fresh;
+}
+
+export function writeCachedCovers(cache, userId, covers) {
+  cache.set(PLAYLIST_COVERS_NAMESPACE, userId, 'default', covers, PLAYLIST_COVER_TTL_MS);
+}

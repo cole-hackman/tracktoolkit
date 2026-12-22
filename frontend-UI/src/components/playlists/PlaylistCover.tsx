@@ -22,6 +22,21 @@ interface PlaylistCoverProps {
 const PLACEHOLDER = "/brand/icon-192.png";
 
 /**
+ * The nearest ancestor that scrolls, or null for the page. The playlist
+ * picker is a list that scrolls inside its panel, and an observer rooted at
+ * the viewport treats the rows that panel clips as off screen until each one
+ * is scrolled in, one request per row. Rooted at the scroller, `rootMargin`
+ * reaches past its edge and the next rows are asked for together.
+ */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+  }
+  return null;
+}
+
+/**
  * A playlist's cover. Its own artwork when it has one; otherwise a 2x2 grid
  * of its first four tracks' artwork (one track's when it has fewer than
  * four). Until those arrive, and if they never do, it shows what it always
@@ -52,7 +67,7 @@ export function PlaylistCover({ playlist, size, className }: PlaylistCoverProps)
           observer.disconnect();
         }
       },
-      { rootMargin: "200px" },
+      { root: scrollParent(el), rootMargin: "400px 0px" },
     );
     observer.observe(el);
     return () => observer.disconnect();

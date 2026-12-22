@@ -326,9 +326,13 @@ second read, and it is lazy and bounded on purpose: `authenticateUser,
 validatePlaylistCovers, playlistCoversLimiter` (120/hour per user), ≤20 ids
 per call, only ids in the caller's own cached list, only those without
 `artwork_url`, one `/playlists/{id}/tracks?linked_partitioning=true&limit=4`
-each at `SC_READ_CONCURRENCY`, cached per user for 15 minutes in memory. The
-page asks only for covers that have been on screen and batches them
-(`lib/playlist-covers.ts`). **Do not move this into `loadCachedPlaylists`**:
+each at `SC_READ_CONCURRENCY`, with no 429 retries: the first 429 stops the
+remaining reads (`rateLimited`, and the unread ids come back in `failed`).
+Covers are remembered for 15 minutes as **one** `requestCache` entry per user
+(that cache is capped for everybody), and `invalidatePlaylistState` clears
+them. The page asks only for covers that have been on screen, observes inside
+the picker's own scroller, and batches the asks until they pause
+(`lib/playlist-covers.ts`); a `failed` id is not cached, so it asks again. **Do not move this into `loadCachedPlaylists`**:
 that is the per-playlist fan-out its comment describes. `limit` is not in
 SoundCloud's spec for that path; the client cuts the response to four as well.
 `tests/routes/playlist-covers.test.js`, `e2e/playlist-cover.spec.ts`.

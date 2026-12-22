@@ -16,7 +16,12 @@ export type { CoverLayout } from "@/lib/playlist-cover-layout";
  * request: a list of forty rows is two calls, not forty.
  */
 
-const BATCH_DELAY_MS = 40;
+// A scroll reveals rows one after another, a few milliseconds apart. The
+// request waits until no new cover has asked for this long, so those rows
+// travel together, but never longer than the cap, so a long scroll still
+// fills in behind itself.
+const BATCH_QUIET_MS = 120;
+const BATCH_MAX_WAIT_MS = 600;
 const COVER_STALE_MS = 15 * 60 * 1000;
 
 interface Waiter {
@@ -26,6 +31,7 @@ interface Waiter {
 
 const pending = new Map<number, Waiter[]>();
 let timer: ReturnType<typeof setTimeout> | null = null;
+let waitingSince = 0;
 
 async function flush() {
   timer = null;
@@ -34,14 +40,22 @@ async function flush() {
   await Promise.all(
     chunkIds([...batch.keys()]).map(async (ids) => {
       try {
-        const body = await apiFetchJson<{ covers?: Record<string, string[]> }>(
+        const body = await apiFetchJson<{ covers?: Record<string, string[]>; failed?: number[] }>(
           `/api/playlists/covers?ids=${ids.join(",")}`,
         );
+        const failed = new Set((body?.failed ?? []).map(Number));
         for (const id of ids) {
-          // An id the server left out has its own artwork, is not this
-          // account's, or could not be read: no tiles, keep the placeholder.
+          const waiters = batch.get(id) ?? [];
+          if (failed.has(id)) {
+            // Not an answer: reject, so nothing is cached and the cover asks
+            // again the next time it is shown.
+            for (const w of waiters) w.reject(new Error("Cover could not be read"));
+            continue;
+          }
+          // An id the server left out has its own artwork or is not this
+          // account's: no tiles, keep the placeholder.
           const tiles = body?.covers?.[String(id)];
-          for (const w of batch.get(id) ?? []) w.resolve(Array.isArray(tiles) ? tiles : null);
+          for (const w of waiters) w.resolve(Array.isArray(tiles) ? tiles : null);
         }
       } catch (error) {
         for (const id of ids) for (const w of batch.get(id) ?? []) w.reject(error);
@@ -55,7 +69,11 @@ function loadCoverTiles(playlistId: number): Promise<string[] | null> {
     const waiters = pending.get(playlistId) ?? [];
     waiters.push({ resolve, reject });
     pending.set(playlistId, waiters);
-    if (timer === null) timer = setTimeout(flush, BATCH_DELAY_MS);
+    const now = Date.now();
+    if (timer === null) waitingSince = now;
+    else clearTimeout(timer);
+    const wait = Math.max(0, Math.min(BATCH_QUIET_MS, waitingSince + BATCH_MAX_WAIT_MS - now));
+    timer = setTimeout(flush, wait);
   });
 }
 

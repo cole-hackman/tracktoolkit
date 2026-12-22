@@ -39,7 +39,14 @@ import { cursorEndpoint, InvalidCursorError } from '../lib/sc-cursor.js';
 import { buildDashboardSummary } from '../lib/dashboard-summary.js';
 import { summarizeLibraryAudit } from '../lib/library-audit.js';
 import { pagePlaylistsWithTracks } from '../lib/playlist-pages.js';
-import { coverTilesFromTracks, parseCoverIds, PLAYLIST_COVER_TILES, PLAYLIST_COVER_TTL_MS } from '../lib/playlist-covers.js';
+import {
+  coverTilesFromTracks,
+  parseCoverIds,
+  readCachedCovers,
+  writeCachedCovers,
+  PLAYLIST_COVER_TILES,
+  PLAYLIST_COVER_TTL_MS,
+} from '../lib/playlist-covers.js';
 import { comparePlaylists } from '../lib/playlist-compare.js';
 import {
   duplicateTrackBetweenPlaylists,
@@ -361,8 +368,9 @@ router.get('/library/audit', authenticateUser, instrumentRead('library-audit'), 
  * the artwork of each one's first four tracks, which the page draws as a 2x2
  * grid. Lazy and bounded on purpose (see lib/playlist-covers.js): only the ids
  * asked for, only playlists in the caller's own list, only those without
- * artwork, one small read each, cached per user. A playlist whose read fails
- * is left out, and the page keeps its placeholder.
+ * artwork, one small read each, remembered per user. A playlist whose read
+ * fails is named in `failed` (the page keeps its placeholder and may ask
+ * again); the first 429 stops the remaining reads and sets `rateLimited`.
  */
 router.get('/playlists/covers', authenticateUser, validatePlaylistCovers, playlistCoversLimiter, async (req, res) => {
   try {
@@ -371,29 +379,48 @@ router.get('/playlists/covers', authenticateUser, validatePlaylistCovers, playli
     const ids = parseCoverIds(req.query.ids) ?? [];
     const wanted = ids.filter((id) => own.has(id) && !own.get(id).artwork_url);
 
-    const failures = [];
-    const settled = await mapWithConcurrency(wanted, SC_READ_CONCURRENCY, async (id) => {
+    const userId = req.user.id;
+    const covers = {};
+    const cached = readCachedCovers(requestCache, userId);
+    const toRead = [];
+    for (const id of wanted) {
+      if (cached.has(id)) covers[id] = cached.get(id).tiles;
+      else toRead.push(id);
+    }
+
+    const failed = [];
+    const errors = [];
+    const read = new Map();
+    let rateLimited = false;
+    await mapWithConcurrency(toRead, SC_READ_CONCURRENCY, async (id) => {
+      if (rateLimited) {
+        failed.push(id);
+        return;
+      }
       try {
-        const tiles = await getCachedUserPayload('playlist-covers', req.user.id, String(id), async () => (
-          coverTilesFromTracks(
-            await soundcloudClient.getPlaylistFirstTracks(req.accessToken, req.refreshToken, id, PLAYLIST_COVER_TILES),
-          )
-        ), PLAYLIST_COVER_TTL_MS);
-        return [id, tiles];
+        const tiles = coverTilesFromTracks(
+          await soundcloudClient.getPlaylistFirstTracks(req.accessToken, req.refreshToken, id, PLAYLIST_COVER_TILES),
+        );
+        covers[id] = tiles;
+        read.set(id, { tiles, expiresAt: Date.now() + PLAYLIST_COVER_TTL_MS });
       } catch (err) {
-        failures.push(err);
-        return null;
+        if (err?.status === 429) rateLimited = true;
+        failed.push(id);
+        errors.push(err);
       }
     });
 
-    const covers = {};
-    for (const entry of settled) {
-      if (entry) covers[entry[0]] = entry[1];
+    if (read.size > 0) {
+      // Read again before writing: a playlist mutation during the reads
+      // cleared the entry, and what was cached before it must not come back.
+      const current = readCachedCovers(requestCache, userId);
+      for (const [id, entry] of read) current.set(id, entry);
+      writeCachedCovers(requestCache, userId, current);
     }
-    if (failures.length > 0) {
-      logFailure('Playlist covers: reads failed', { failed: failures.length, total: wanted.length }, { first: failures[0] });
+    if (errors.length > 0) {
+      logFailure('Playlist covers: reads failed', { failed: failed.length, total: toRead.length, rateLimited }, { first: errors[0] });
     }
-    res.json({ covers });
+    res.json({ covers, failed, rateLimited });
   } catch (error) {
     logger.error('Playlist covers error:', safeError(error));
     res.status(500).json({ error: 'Failed to load playlist covers' });

@@ -323,6 +323,10 @@ export function loadCachedMe(req) {
  */
 export function invalidatePlaylistState(userId) {
   invalidateUserCollections(userId, ['playlists']);
+  // Cover tiles are read from a playlist's first tracks, which a reorder, an
+  // append to an empty playlist or a removal changes ('playlist-covers' is
+  // PLAYLIST_COVERS_NAMESPACE in lib/playlist-covers.js).
+  requestCache.invalidateNamespaceForUser('playlist-covers', userId);
 }
 
 /* ── Read-through across both cache tiers ───────────────────────────────── */

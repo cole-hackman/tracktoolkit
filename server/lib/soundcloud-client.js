@@ -1112,7 +1112,8 @@ class SoundCloudClient {
    * The first few tracks of a playlist, for its cover tiles. One small page,
    * never the whole list. `limit` is not among the parameters SoundCloud's
    * spec declares for this path (it declares `linked_partitioning`), so the
-   * response is cut to `count` here as well.
+   * response is cut to `count` here as well. A 429 is not waited out: a
+   * cover is not worth a Retry-After sleep, and the route stops at the first.
    */
   async getPlaylistFirstTracks(accessToken, refreshToken, playlistId, count = 4) {
     const id = playlistPathId(playlistId);
@@ -1121,6 +1122,7 @@ class SoundCloudClient {
       `/playlists/${id}/tracks?linked_partitioning=true&limit=${limit}`,
       accessToken,
       refreshToken,
+      { max429Retries: 0 },
     );
     const tracks = Array.isArray(page) ? page : Array.isArray(page?.collection) ? page.collection : [];
     return tracks.slice(0, limit);

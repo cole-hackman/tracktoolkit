@@ -47,6 +47,8 @@ jest.unstable_mockModule('../../server/middleware/auth.js', () => ({
 const { default: apiRoutes } = await import('../../server/routes/api.js');
 const { playlistCoversLimiter } = await import('../../server/middleware/rateLimiter.js');
 const { coverTilesFromTracks, parseCoverIds, PLAYLIST_COVERS_MAX_IDS } = await import('../../server/lib/playlist-covers.js');
+const { requestCache } = await import('../../server/lib/request-cache.js');
+const { invalidatePlaylistState } = await import('../../server/lib/social-cache.js');
 
 const app = express();
 app.use(express.json());
@@ -116,7 +118,7 @@ describe('GET /api/playlists/covers', () => {
 
     const res = await request(app).get('/api/playlists/covers?ids=1,2,3,999').expect(200);
 
-    expect(res.body).toEqual({ covers: { 1: [art(10), art(11)], 3: [art(30), art(31)] } });
+    expect(res.body).toEqual({ covers: { 1: [art(10), art(11)], 3: [art(30), art(31)] }, failed: [], rateLimited: false });
     // 2 has its own artwork and 999 is not the caller's: neither is read.
     expect(getPlaylistFirstTracks.mock.calls.map((c) => c[2]).sort()).toEqual([1, 3]);
     expect(getPlaylistFirstTracks.mock.calls[0][3]).toBe(4);
@@ -135,7 +137,7 @@ describe('GET /api/playlists/covers', () => {
     expect(getPlaylistFirstTracks).toHaveBeenCalledTimes(1);
   });
 
-  test('a playlist whose read fails is left out, the rest still answer, and the failure is not cached', async () => {
+  test('a playlist whose read fails is named in failed, the rest still answer, and the failure is not cached', async () => {
     getAllPlaylists.mockResolvedValueOnce([playlist(1), playlist(2)]);
     getPlaylistFirstTracks.mockImplementation(async (_a, _r, id) => {
       if (id === 1) throw Object.assign(new Error('API request failed: 500'), { status: 500 });
@@ -143,11 +145,54 @@ describe('GET /api/playlists/covers', () => {
     });
 
     const res = await request(app).get('/api/playlists/covers?ids=1,2').expect(200);
-    expect(res.body).toEqual({ covers: { 2: [art(2)] } });
+    expect(res.body).toEqual({ covers: { 2: [art(2)] }, failed: [1], rateLimited: false });
 
     getPlaylistFirstTracks.mockImplementation(async () => [track(7)]);
     const retry = await request(app).get('/api/playlists/covers?ids=1').expect(200);
     expect(retry.body.covers).toEqual({ 1: [art(7)] });
+  });
+
+  test('the first 429 stops the remaining reads instead of waiting it out', async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => i + 1);
+    getAllPlaylists.mockResolvedValueOnce(ids.map((id) => playlist(id)));
+    getPlaylistFirstTracks.mockImplementation(async () => {
+      throw Object.assign(new Error('API request failed: 429'), { status: 429 });
+    });
+
+    const res = await request(app).get(`/api/playlists/covers?ids=${ids.join(',')}`).expect(200);
+
+    expect(res.body.rateLimited).toBe(true);
+    expect(res.body.covers).toEqual({});
+    expect(res.body.failed.sort((a, b) => a - b)).toEqual(ids);
+    // Only the reads already in flight (SC_READ_CONCURRENCY) were made.
+    expect(getPlaylistFirstTracks.mock.calls.length).toBeLessThanOrEqual(5);
+  });
+
+  test('covers are one cache entry per user, and a playlist change clears them', async () => {
+    const before = requestCache.size();
+    getAllPlaylists.mockResolvedValue([playlist(1), playlist(2), playlist(3)]);
+    getPlaylistFirstTracks.mockImplementation(async (_a, _r, id) => [track(id)]);
+
+    await request(app).get('/api/playlists/covers?ids=1,2,3').expect(200);
+    // The playlist list and the covers: two entries, however many playlists.
+    expect(requestCache.size() - before).toBe(2);
+    expect(getPlaylistFirstTracks).toHaveBeenCalledTimes(3);
+
+    invalidatePlaylistState(userId);
+    await request(app).get('/api/playlists/covers?ids=1').expect(200);
+    expect(getPlaylistFirstTracks).toHaveBeenCalledTimes(4);
+  });
+
+  test('another user never gets this user\'s cached covers', async () => {
+    getAllPlaylists.mockResolvedValue([playlist(1)]);
+    getPlaylistFirstTracks.mockResolvedValueOnce([track(1)]).mockResolvedValueOnce([track(2)]);
+
+    const mine = await request(app).get('/api/playlists/covers?ids=1').expect(200);
+    userId = `${userId}-other`;
+    const theirs = await request(app).get('/api/playlists/covers?ids=1').expect(200);
+
+    expect(mine.body.covers).toEqual({ 1: [art(1)] });
+    expect(theirs.body.covers).toEqual({ 1: [art(2)] });
   });
 
   test.each([
