@@ -1,5 +1,6 @@
 import { body, param, query, validationResult } from 'express-validator';
 import { parseKeywords } from '../lib/playlist-search.js';
+import { parseCoverIds, PLAYLIST_COVERS_MAX_IDS } from '../lib/playlist-covers.js';
 import { isAllowedDownloadUrl } from '../lib/download-utils.js';
 import { GATE_ACTIONS, GATE_OUTCOMES, GATE_RESULTS_MAX, GATE_SITES } from '../lib/gate-results.js';
 import { GENRE_FOCUS_SLUGS } from '../lib/genres.js';
@@ -846,6 +847,19 @@ export const validateLibraryAudit = [
     .withMessage('offset must be between 0 and 10000')
     .toInt(),
   handleValidationErrors
+];
+
+/**
+ * GET /api/playlists/covers?ids=1,2,3 — the ids reach /playlists/${id}/tracks,
+ * so the whole value is checked (a repeated parameter arrives as an array)
+ * and each id must be a whole positive integer. The route parses it again
+ * with the same function, so it never depends on a sanitized req.query.
+ */
+export const validatePlaylistCovers = [
+  query('ids')
+    .custom((value) => parseCoverIds(value) !== null)
+    .withMessage(`ids must be 1 to ${PLAYLIST_COVERS_MAX_IDS} comma-separated playlist ids`),
+  handleValidationErrors,
 ];
 
 /**

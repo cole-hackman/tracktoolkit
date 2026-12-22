@@ -1,7 +1,7 @@
 import express from 'express';
 import { soundcloudClient, fetchWithTimeout } from '../lib/soundcloud-client.js';
 import prisma from '../lib/prisma.js';
-import { createUserLimiter, heavyOperationRateLimiter, libraryReadRateLimiter, sortCommitLimiter, trackStreamLimiter } from '../middleware/rateLimiter.js';
+import { createUserLimiter, heavyOperationRateLimiter, libraryReadRateLimiter, playlistCoversLimiter, sortCommitLimiter, trackStreamLimiter } from '../middleware/rateLimiter.js';
 import { requireCanDownload } from '../middleware/download-access.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import { authenticateUser } from '../middleware/auth.js';
@@ -39,6 +39,7 @@ import { cursorEndpoint, InvalidCursorError } from '../lib/sc-cursor.js';
 import { buildDashboardSummary } from '../lib/dashboard-summary.js';
 import { summarizeLibraryAudit } from '../lib/library-audit.js';
 import { pagePlaylistsWithTracks } from '../lib/playlist-pages.js';
+import { coverTilesFromTracks, parseCoverIds, PLAYLIST_COVER_TILES, PLAYLIST_COVER_TTL_MS } from '../lib/playlist-covers.js';
 import { comparePlaylists } from '../lib/playlist-compare.js';
 import {
   duplicateTrackBetweenPlaylists,
@@ -89,6 +90,7 @@ import {
   validateEvent,
   validateLibraryAudit,
   validatePlaylistTrackSearch,
+  validatePlaylistCovers,
   validateBulkRemovePlaylistTracks,
   validateBulkAddPlaylistTracks,
   validateSetlistMatch,
@@ -351,6 +353,50 @@ router.get('/library/audit', authenticateUser, instrumentRead('library-audit'), 
   } catch (error) {
     logger.error('Library audit error:', safeError(error));
     res.status(500).json({ error: 'Failed to audit library' });
+  }
+});
+
+/**
+ * Cover tiles for the caller's playlists that have no artwork of their own:
+ * the artwork of each one's first four tracks, which the page draws as a 2x2
+ * grid. Lazy and bounded on purpose (see lib/playlist-covers.js): only the ids
+ * asked for, only playlists in the caller's own list, only those without
+ * artwork, one small read each, cached per user. A playlist whose read fails
+ * is left out, and the page keeps its placeholder.
+ */
+router.get('/playlists/covers', authenticateUser, validatePlaylistCovers, playlistCoversLimiter, async (req, res) => {
+  try {
+    const { collection } = await loadCachedPlaylists(req);
+    const own = new Map((collection || []).map((p) => [Number(p.id), p]));
+    const ids = parseCoverIds(req.query.ids) ?? [];
+    const wanted = ids.filter((id) => own.has(id) && !own.get(id).artwork_url);
+
+    const failures = [];
+    const settled = await mapWithConcurrency(wanted, SC_READ_CONCURRENCY, async (id) => {
+      try {
+        const tiles = await getCachedUserPayload('playlist-covers', req.user.id, String(id), async () => (
+          coverTilesFromTracks(
+            await soundcloudClient.getPlaylistFirstTracks(req.accessToken, req.refreshToken, id, PLAYLIST_COVER_TILES),
+          )
+        ), PLAYLIST_COVER_TTL_MS);
+        return [id, tiles];
+      } catch (err) {
+        failures.push(err);
+        return null;
+      }
+    });
+
+    const covers = {};
+    for (const entry of settled) {
+      if (entry) covers[entry[0]] = entry[1];
+    }
+    if (failures.length > 0) {
+      logFailure('Playlist covers: reads failed', { failed: failures.length, total: wanted.length }, { first: failures[0] });
+    }
+    res.json({ covers });
+  } catch (error) {
+    logger.error('Playlist covers error:', safeError(error));
+    res.status(500).json({ error: 'Failed to load playlist covers' });
   }
 });
 

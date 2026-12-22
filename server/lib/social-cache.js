@@ -290,8 +290,9 @@ export function loadCachedPlaylists(req) {
       // returning up to 500 full track objects, to read one artwork_url off
       // tracks[0]. That fan-out was the dominant cost of this endpoint and its
       // swallowed errors turned the resulting 429s into silently missing
-      // covers. Clients that want a real per-playlist cover can ask for one
-      // lazily; the owner avatar is a fine placeholder in a list view.
+      // covers. A page that wants a real cover asks GET /api/playlists/covers
+      // for the rows on screen (lib/playlist-covers.js); the owner avatar is
+      // the placeholder until that answers.
       const collection = playlists.map((p) => {
         const idNum = typeof p.id === 'string' ? parseInt(p.id, 10) : p.id;
         const coverUrl = p.artwork_url || p.user?.avatar_url || '';

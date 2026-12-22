@@ -1109,6 +1109,24 @@ class SoundCloudClient {
   }
 
   /**
+   * The first few tracks of a playlist, for its cover tiles. One small page,
+   * never the whole list. `limit` is not among the parameters SoundCloud's
+   * spec declares for this path (it declares `linked_partitioning`), so the
+   * response is cut to `count` here as well.
+   */
+  async getPlaylistFirstTracks(accessToken, refreshToken, playlistId, count = 4) {
+    const id = playlistPathId(playlistId);
+    const limit = Math.max(1, Math.min(Number(count) || 4, 50));
+    const page = await this.scRequest(
+      `/playlists/${id}/tracks?linked_partitioning=true&limit=${limit}`,
+      accessToken,
+      refreshToken,
+    );
+    const tracks = Array.isArray(page) ? page : Array.isArray(page?.collection) ? page.collection : [];
+    return tracks.slice(0, limit);
+  }
+
+  /**
    * Get user's liked tracks with pagination
    */
   async getLikes(accessToken, refreshToken, limit = 50, offset = 0) {
