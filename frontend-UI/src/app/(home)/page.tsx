@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { BrandWordmark } from "@/components/brand/Logo";
 import Link from "next/link";
+import { HeroLoop } from "@/components/HeroLoop";
 import { StructuredData } from "@/components/StructuredData";
 import { LANDING_FAQS } from "@/lib/faq";
 import { NAV_LINKS } from "@/lib/nav";
@@ -143,10 +144,6 @@ interface Testimonial {
   avatar?: string;
 }
 const testimonials: Testimonial[] = [];
-
-// Path to a real dashboard screenshot (put the file in /public). Null hides
-// the hero product shot until the asset exists. e.g. "/hero-dashboard.png"
-const HERO_SHOT: string | null = null;
 
 // Benefits data
 const benefits = [
@@ -303,30 +300,6 @@ export default function Home() {
               </Button>
             </div>
           </div>
-
-          {/* Product shot — set HERO_SHOT to a real dashboard screenshot to
-              show the app above the fold. Null by default so no broken image
-              ships before the asset exists. */}
-          {HERO_SHOT && (
-            <div className="relative z-10 mx-auto mt-14 max-w-5xl [animation-delay:280ms] animate-fade-in-up">
-              <div className="overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-elevation-2">
-                <div className="flex items-center gap-1.5 border-b border-border/60 bg-surface/80 px-4 py-2.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-destructive/60" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-chart-4/70" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-chart-3/70" />
-                  <span className="ml-3 text-[11px] text-muted-foreground">tracktoolkit.com/dashboard</span>
-                </div>
-                <Image
-                  src={HERO_SHOT}
-                  alt="Track Toolkit dashboard showing playlist tools and library stats"
-                  width={1600}
-                  height={1000}
-                  className="h-auto w-full"
-                  unoptimized
-                />
-              </div>
-            </div>
-          )}
         </section>
 
         {/* Social proof / trust bar */}
@@ -361,6 +334,22 @@ export default function Home() {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Product loop: a silent demo of three tools, with placeholder
+            data. See components/HeroLoop.tsx. */}
+        <section aria-label="Product demo" className="px-4 pt-16 sm:px-6 sm:pt-20">
+          <div className="mx-auto max-w-5xl">
+            <div className="overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-elevation-2">
+              <div className="flex items-center gap-1.5 border-b border-border/60 bg-surface/80 px-4 py-2.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-destructive/60" />
+                <span className="h-2.5 w-2.5 rounded-full bg-chart-4/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-chart-3/70" />
+                <span className="ml-3 text-[11px] text-muted-foreground">tracktoolkit.com · demo with sample data</span>
+              </div>
+              <HeroLoop />
             </div>
           </div>
         </section>
