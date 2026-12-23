@@ -53,5 +53,5 @@ the record of the 2026-09-20 cutover.
   rollback until decommissioned). Their configs: `git show b05ec2f:vercel.json`,
   `git show b05ec2f:.do/app.yaml`.
 - `.github/workflows/keep-api-warm.yml` is redundant (App Service has
-  `alwaysOn`; `tools/uptime-worker/` is the monitor) and STATE.md marks it
+  `alwaysOn`; `tools/uptime-worker/` is the monitor) and `docs/internal/STATE.md` marks it
   for deletion.
