@@ -31,6 +31,7 @@ import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
 import posthog from "@/lib/analytics";
+import { runField, startRun } from "@/lib/run-id";
 
 interface Track {
   id: number;
@@ -203,7 +204,7 @@ export default function LikesToPlaylistPage() {
       const response = await apiFetch("/api/playlists/from-likes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, ...runField(startRun(selectedTracks.size)) }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.ok) {

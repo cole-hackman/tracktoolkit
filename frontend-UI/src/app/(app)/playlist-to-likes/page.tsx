@@ -32,6 +32,7 @@ import {
 import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
+import { runField, startRun } from "@/lib/run-id";
 
 // SoundCloud bulk endpoints cap at 100 ids per request; chunk larger playlists.
 const LIKE_BATCH_SIZE = 100;
@@ -139,13 +140,14 @@ export default function PlaylistToLikesPage() {
 
     let liked = 0;
     let failed = 0;
+    const run = startRun(ids.length, LIKE_BATCH_SIZE);
     try {
       for (let i = 0; i < ids.length; i += LIKE_BATCH_SIZE) {
         const batch = ids.slice(i, i + LIKE_BATCH_SIZE);
         const response = await apiFetch("/api/likes/tracks/bulk-like", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ trackIds: batch }),
+          body: JSON.stringify({ trackIds: batch, ...runField(run, i / LIKE_BATCH_SIZE) }),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {

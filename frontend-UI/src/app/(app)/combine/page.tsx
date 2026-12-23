@@ -29,6 +29,7 @@ import { invalidatePlaylistCaches, playlistsQueryOptions } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
 import posthog from "@/lib/analytics";
 import { PlaylistCover } from "@/components/playlists/PlaylistCover";
+import { runField, startRun } from "@/lib/run-id";
 
 interface Playlist {
   id: number;
@@ -225,7 +226,7 @@ export default function CombinePlaylistsPage() {
       const response = await apiFetch("/api/playlists/merge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, ...runField(startRun(selectedPlaylists.length)) }),
       });
 
       if (response.ok) {

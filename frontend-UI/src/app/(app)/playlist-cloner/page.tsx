@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessageFromBody } from "@/lib/api";
 import { invalidatePlaylistCaches } from "@/lib/queries";
 import posthog from "@/lib/analytics";
+import { runField, startRun } from "@/lib/run-id";
 import {
   ActionBar,
   Button,
@@ -134,7 +135,7 @@ export default function PlaylistClonerPage() {
       const res = await apiFetch("/api/playlists/clone", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, ...runField(startRun(1)) }),
       });
 
       const data = await res.json().catch(() => null);
