@@ -198,6 +198,35 @@ test("a failed playlist is reported and stays ticked", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Create 1 playlist" })).toBeEnabled();
 });
 
+test("a retry sends only what failed, never a second copy", async ({ page }) => {
+  const captured = await open(page, { failTechno: true });
+  await chooseLikes(page);
+  await page.getByRole("button", { name: "Create 2 playlists" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create 2 playlists" }).click();
+  await expect(page.getByRole("heading", { name: "1 of 2 playlists created" })).toBeVisible();
+  await page.getByRole("button", { name: "Create 1 playlist" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create 1 playlist" }).click();
+  await expect.poll(() => captured.split.length).toBe(2);
+  expect(captured.split[1].groups.map((g) => g.title)).toEqual(["Likes · Techno"]);
+});
+
+test("a lost answer is reported as unknown and is not sent again", async ({ page }) => {
+  const captured = await open(page);
+  await page.route((url) => url.pathname === "/api/playlists/split", (route) => {
+    captured.split.push(route.request().postDataJSON() as SplitBody);
+    return route.abort("connectionreset");
+  });
+  await chooseLikes(page);
+  await page.getByRole("button", { name: "Create 2 playlists" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create 2 playlists" }).click();
+  await expect(page.getByRole("heading", { name: "Couldn't confirm the playlists" })).toBeVisible();
+  await expect(page.locator("#main-content").getByText("may or may not exist. Check SoundCloud")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "House, 7 tracks" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Techno, 5 tracks" })).not.toBeChecked();
+  await expect(page.getByText("Tick at least one group.")).toBeVisible();
+  expect(captured.split).toHaveLength(1);
+});
+
 test("tick all and untick all", async ({ page }) => {
   await open(page);
   await chooseLikes(page);

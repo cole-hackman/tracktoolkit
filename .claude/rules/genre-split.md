@@ -40,5 +40,10 @@ request it makes) only when `/api/auth/me` says `isAdmin`; anyone else gets
 - Track ids are read back before any write; one SoundCloud no longer serves
   is `missing` on its row. A failed group does not stop later ones; a rate
   limit or an outage does, and the rest are `not_started`.
+- A retry never copies: the page remembers each playlist a run created, or
+  sent and got no answer for (`doneParts`, keyed by group and part), skips
+  them, and unticks a group with nothing left to send. A lost answer is an
+  `unknown` row ("may or may not exist"), never "not started". Ticking a
+  finished group again is the one way to make a second copy.
 - Limiters are per user (`genreClassifyLimiter`, `genreSplitLimiter`).
 - Not yet seen live: a real create run (it needs Cole's account).

@@ -45,7 +45,7 @@ export const PLAYLIST_MAX = 500;
 const TAGS_SENT_MAX = 600;
 const GENRE_SENT_MAX = 300;
 /** Express parses at most 100 kB of JSON; stay well inside it. */
-const CLASSIFY_MAX_BYTES = 60_000;
+const CLASSIFY_MAX_BYTES = 85_000;
 const CLASSIFY_MAX_ITEMS = 500;
 
 const text = (value: unknown): string | null =>
@@ -91,6 +91,8 @@ export interface ClassifyItem {
   tag_list: string | null;
 }
 
+const encoder = new TextEncoder();
+
 /** The request bodies for classifying `tracks`, each small enough to send. */
 export function planClassifyCalls(tracks: SplitTrack[]): ClassifyItem[][] {
   const calls: ClassifyItem[][] = [];
@@ -98,8 +100,8 @@ export function planClassifyCalls(tracks: SplitTrack[]): ClassifyItem[][] {
   let bytes = 0;
   for (const track of tracks) {
     const item = { id: track.id, genre: clip(track.genre, GENRE_SENT_MAX), tag_list: clip(track.tag_list, TAGS_SENT_MAX) };
-    // Worst case three bytes a character, plus the JSON around the values.
-    const size = 40 + 3 * ((item.genre?.length ?? 0) + (item.tag_list?.length ?? 0));
+    // The real size as sent, plus the comma that joins it to the next.
+    const size = encoder.encode(JSON.stringify(item)).length + 1;
     if (current.length > 0 && (current.length >= CLASSIFY_MAX_ITEMS || bytes + size > CLASSIFY_MAX_BYTES)) {
       calls.push(current);
       current = [];
@@ -188,6 +190,8 @@ export function playlistCount(count: number): number {
 export interface SplitPart {
   /** The group this playlist belongs to. */
   groupKey: string;
+  /** Which of the group's playlists this is, from 0. With `groupKey` it names the part. */
+  index: number;
   title: string;
   trackIds: number[];
 }
@@ -204,6 +208,7 @@ export function planParts(groups: Array<{ key: string; title: string; trackIds: 
     for (let i = 0; i < total; i++) {
       parts.push({
         groupKey: group.key,
+        index: i,
         title: total > 1 ? `${group.title} (${i + 1}/${total})` : group.title,
         trackIds: group.trackIds.slice(i * PLAYLIST_MAX, (i + 1) * PLAYLIST_MAX),
       });
@@ -237,7 +242,14 @@ export function planSplitCalls(parts: SplitPart[]): SplitPart[][] {
   return calls;
 }
 
-export type RowStatus = "created" | "failed" | "not_started";
+/**
+ * `unknown` is the page's own: the request was sent and no answer came back,
+ * so the playlist may or may not exist.
+ */
+export type RowStatus = "created" | "failed" | "not_started" | "unknown";
+
+/** The name of one playlist of one group, for remembering which are done. */
+export const partKey = (part: Pick<SplitPart, "groupKey" | "index">) => `${part.groupKey}#${part.index}`;
 
 export interface ResultRow {
   title: string;
@@ -261,6 +273,7 @@ export function summarizeRun(rows: ResultRow[], { rateLimited }: { rateLimited: 
   const created = rows.filter((r) => r.status === "created");
   const failed = rows.filter((r) => r.status === "failed");
   const notStarted = rows.filter((r) => r.status === "not_started");
+  const unknown = rows.filter((r) => r.status === "unknown");
   const made = rows.reduce((sum, r) => sum + r.playlists.length, 0);
   const added = rows.reduce((sum, r) => sum + r.added, 0);
   const missing = rows.reduce((sum, r) => sum + r.missing, 0);
@@ -275,6 +288,11 @@ export function summarizeRun(rows: ResultRow[], { rateLimited }: { rateLimited: 
         : `SoundCloud stopped responding; ${plural(notStarted.length, "playlist")} ${notStarted.length === 1 ? "was" : "were"} not started.`,
     );
   }
+  if (unknown.length > 0) {
+    sentences.push(
+      `The connection dropped while ${plural(unknown.length, "playlist")} ${unknown.length === 1 ? "was" : "were"} being created, so ${unknown.length === 1 ? "it" : "they"} may or may not exist. Check SoundCloud before creating ${unknown.length === 1 ? "it" : "them"} again; ${unknown.length === 1 ? "it has" : "they have"} been unticked.`,
+    );
+  }
   if (made > 0 && failed.length + notStarted.length > 0) {
     sentences.push("Those are still ticked below, so creating again makes only them and no second copy of the rest.");
   }
@@ -285,7 +303,11 @@ export function summarizeRun(rows: ResultRow[], { rateLimited }: { rateLimited: 
 
   const allDone = created.length === rows.length && missing === 0;
   if (made === 0) {
-    return { status: "error", title: "No playlists were created", description: sentences.join(" ") };
+    return {
+      status: "error",
+      title: unknown.length > 0 ? "Couldn't confirm the playlists" : "No playlists were created",
+      description: sentences.join(" "),
+    };
   }
   return {
     status: allDone ? "success" : "partial",

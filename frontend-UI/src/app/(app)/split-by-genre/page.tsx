@@ -44,6 +44,7 @@ import {
   defaultTitle,
   planClassifyCalls,
   planParts,
+  partKey,
   planSplitCalls,
   playlistCount,
   summarizeRun,
@@ -155,6 +156,8 @@ function SplitByGenreTool() {
   /** Ticks the user changed, by group key. Everything else follows the default. */
   const [ticks, setTicks] = useState<Map<string, boolean>>(new Map());
   const [titles, setTitles] = useState<Map<string, string>>(new Map());
+  /** Playlists a run already created or may have created; a retry skips them. */
+  const [doneParts, setDoneParts] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -182,9 +185,11 @@ function SplitByGenreTool() {
   const trackById = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
   const likesTruncated = source?.kind === "likes" && Boolean((likesQuery.data as { truncated?: boolean } | undefined)?.truncated);
 
+  // Every id counts toward the key, so a swapped track is classified afresh.
+  const tracksDigest = useMemo(() => tracks.reduce((hash, t) => (Math.imul(hash, 31) + t.id) | 0, 7), [tracks]);
   const sourceKey = source ? (source.kind === "likes" ? "likes" : `playlist-${source.id}`) : "none";
   const classifyQuery = useQuery({
-    queryKey: ["genre-classify", sourceKey, tracks.length, tracks[0]?.id ?? 0],
+    queryKey: ["genre-classify", sourceKey, tracks.length, tracksDigest],
     enabled: tracks.length > 0,
     staleTime: Infinity,
     queryFn: async (): Promise<Classified> => {
@@ -219,8 +224,17 @@ function SplitByGenreTool() {
   );
 
   const chosen = useMemo(() => (grouping ? grouping.groups.filter(isTicked) : []), [grouping, isTicked]);
-  const chosenTracks = chosen.reduce((sum, g) => sum + g.trackIds.length, 0);
-  const chosenPlaylists = chosen.reduce((sum, g) => sum + playlistCount(g.trackIds.length), 0);
+  // What a click on Create would make: the ticked groups' playlists, minus
+  // any a previous run already made.
+  const pendingParts = useMemo(
+    () =>
+      planParts(chosen.map((g) => ({ key: g.key, title: titleOf(g).trim(), trackIds: g.trackIds }))).filter(
+        (part) => !doneParts.has(partKey(part)),
+      ),
+    [chosen, titleOf, doneParts],
+  );
+  const chosenTracks = pendingParts.reduce((sum, p) => sum + p.trackIds.length, 0);
+  const chosenPlaylists = pendingParts.length;
   const emptyTitle = chosen.some((g) => !titleOf(g).trim());
 
   // The groups arriving is only a visual change; say what was found.
@@ -233,12 +247,13 @@ function SplitByGenreTool() {
 
   const resetChoices = () => {
     setTicks(new Map());
+    setTitles(new Map());
+    setDoneParts(new Set());
     setOpen(new Set());
   };
 
   const chooseSource = (next: Source) => {
     setSource(next);
-    setTitles(new Map());
     resetChoices();
     setOutcome(null);
     focusPanel("split-groups");
@@ -253,22 +268,26 @@ function SplitByGenreTool() {
     });
 
   const handleCreate = async () => {
-    if (!source || chosen.length === 0) return;
+    if (!source || pendingParts.length === 0) return;
     setConfirming(false);
     setCreating(true);
     setOutcome(null);
-    const parts = planParts(chosen.map((g) => ({ key: g.key, title: titleOf(g).trim(), trackIds: g.trackIds })));
+    const parts = pendingParts;
     const calls = planSplitCalls(parts);
     const started = startRun(chosenTracks);
     const run = started ? { ...started, chunks: Math.min(calls.length, chosenTracks) } : null;
     const rows: ResultRow[] = [];
     let rateLimited = false;
     let failure: string | null = null;
+    let sent = false;
+    let inFlight: typeof parts = [];
     setProgress({ done: 0, total: parts.length });
 
     try {
       for (let i = 0; i < calls.length; i++) {
         const call = calls[i];
+        sent = true;
+        inFlight = call;
         const response = await apiFetch("/api/playlists/split", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -278,12 +297,22 @@ function SplitByGenreTool() {
             ...runField(run, i),
           }),
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          failure = errorMessageFromBody(data, "The playlists could not be created.");
+        const data = await response.json().catch(() => null);
+        const answered = asArray<ResultRow>(data?.results);
+        // A gateway error, or a body that is not ours: the server may have
+        // created some of this call's playlists before the answer was lost.
+        if (response.status >= 502 || (response.ok && answered.length !== call.length)) {
+          for (const part of call) rows.push({ title: part.title, status: "unknown", playlists: [], added: 0, missing: 0 });
+          inFlight = [];
           break;
         }
-        rows.push(...asArray<ResultRow>(data.results));
+        if (!response.ok) {
+          failure = errorMessageFromBody(data, "The playlists could not be created.");
+          inFlight = [];
+          break;
+        }
+        rows.push(...answered);
+        inFlight = [];
         setProgress({ done: rows.length, total: parts.length });
         if (data.stopped === true) {
           rateLimited = data.rateLimited === true;
@@ -291,7 +320,8 @@ function SplitByGenreTool() {
         }
       }
     } catch {
-      failure = "The connection dropped before the run finished.";
+      // The request left and no answer came back.
+      for (const part of inFlight) rows.push({ title: part.title, status: "unknown", playlists: [], added: 0, missing: 0 });
     }
 
     // Whatever was never sent is reported, not left out.
@@ -299,7 +329,7 @@ function SplitByGenreTool() {
       rows.push({ title: part.title, status: "not_started", playlists: [], added: 0, missing: 0 });
     }
 
-    if (rows.some((r) => r.playlists.length > 0)) await invalidatePlaylistCaches(queryClient, null);
+    if (sent) await invalidatePlaylistCaches(queryClient, null);
     const summary = summarizeRun(rows, { rateLimited });
     setOutcome({
       id: Date.now(),
@@ -307,11 +337,22 @@ function SplitByGenreTool() {
       ...summary,
       description: failure && !rateLimited ? `${failure} ${summary.description}` : summary.description,
     });
-    // Created groups are done: leaving them ticked would invite a second copy.
-    const done = new Set(rows.filter((r) => r.status === "created").map((r) => r.title));
+    // rows[i] answers parts[i]. A created playlist is done, and one whose
+    // answer was lost may exist: neither is sent again, and a group with
+    // nothing left to send is unticked so a second click cannot copy it.
+    const nowDone = new Set(doneParts);
+    parts.forEach((part, i) => {
+      const row = rows[i];
+      if (row.status === "created" || row.status === "unknown" || row.playlists.length > 0) nowDone.add(partKey(part));
+    });
+    setDoneParts(nowDone);
     const finished = new Set(
       chosen
-        .filter((g) => parts.filter((p) => p.groupKey === g.key).every((p) => done.has(p.title)))
+        .filter((g) =>
+          Array.from({ length: playlistCount(g.trackIds.length) }, (_, index) => partKey({ groupKey: g.key, index })).every(
+            (key) => nowDone.has(key),
+          ),
+        )
         .map((g) => g.key),
     );
     setTicks((current) => {
@@ -350,7 +391,7 @@ function SplitByGenreTool() {
                   <span className="font-semibold text-foreground">{row.title}</span>{" "}
                   {row.status !== "created" ? (
                     <span className="font-semibold text-destructive-text">
-                      {row.status === "failed" ? "Not created. " : "Not started. "}
+                      {row.status === "failed" ? "Not created. " : row.status === "unknown" ? "No answer. " : "Not started. "}
                     </span>
                   ) : null}
                   <span className="text-muted-foreground">
@@ -358,7 +399,9 @@ function SplitByGenreTool() {
                       ? `created with ${count(row.added, "track")}`
                       : row.status === "failed"
                         ? `${row.error ?? "SoundCloud refused this playlist"}`
-                        : ""}
+                        : row.status === "unknown"
+                          ? "It may or may not exist: check SoundCloud"
+                          : ""}
                     {row.missing > 0 ? `, ${count(row.missing, "track")} unavailable` : ""}
                     {row.playlists.some((p) => p.incomplete)
                       ? `. A playlist with the first ${count(row.added, "track")} exists; check it before trying again`
@@ -487,6 +530,7 @@ function SplitByGenreTool() {
                       value={mode}
                       options={MODE_OPTIONS}
                       onChange={(next) => {
+                        if (creating) return;
                         setMode(next);
                         resetChoices();
                       }}
@@ -503,6 +547,7 @@ function SplitByGenreTool() {
                         <Select
                           {...field}
                           value={String(minSize)}
+                          disabled={creating}
                           onChange={(event) => {
                             setMinSize(Number(event.target.value));
                             resetChoices();
@@ -535,6 +580,7 @@ function SplitByGenreTool() {
                         disabled={creating}
                         onClick={() => {
                           const all = chosen.length === grouping.groups.length;
+                          if (!all) setDoneParts(new Set());
                           setTicks(new Map(grouping.groups.map((g) => [g.key, !all])));
                         }}
                       >
@@ -556,9 +602,18 @@ function SplitByGenreTool() {
                               selected={isTicked(group)}
                               disabled={creating}
                               label={`${group.label}, ${count(size, "track")}`}
-                              onToggle={() =>
-                                setTicks((current) => new Map(current).set(group.key, !isTicked(group)))
-                              }
+                              onToggle={() => {
+                                const next = !isTicked(group);
+                                // Ticking a finished group again is a deliberate second copy.
+                                if (next) {
+                                  setDoneParts((current) => {
+                                    const kept = new Set(current);
+                                    for (const key of current) if (key.startsWith(`${group.key}#`)) kept.delete(key);
+                                    return kept;
+                                  });
+                                }
+                                setTicks((current) => new Map(current).set(group.key, next));
+                              }}
                               rightSlot={
                                 <DetailsButton open={expanded} name={group.label} onClick={() => toggleOpen(group.key)} />
                               }
@@ -662,7 +717,7 @@ function SplitByGenreTool() {
                   <Button
                     ref={createButtonRef}
                     onClick={() => setConfirming(true)}
-                    disabled={chosen.length === 0 || creating || emptyTitle}
+                    disabled={pendingParts.length === 0 || creating || emptyTitle}
                     nowrap
                   >
                     {creating ? (

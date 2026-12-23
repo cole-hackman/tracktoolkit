@@ -108,6 +108,7 @@ test("a group past 500 tracks becomes numbered parts holding every id once", () 
     { key: "house", title: "Likes · House", trackIds: range(1, 1001) },
     { key: "pop", title: "Likes · Pop", trackIds: [5000] },
   ]);
+  expect(parts.map((p) => p.index)).toEqual([0, 1, 2, 0]);
   expect(parts.map((p) => [p.groupKey, p.title, p.trackIds.length])).toEqual([
     ["house", "Likes · House (1/3)", 500],
     ["house", "Likes · House (2/3)", 500],
@@ -170,6 +171,11 @@ test("run summaries", () => {
   expect(some.description).toContain("1 playlist could not be created.");
   expect(some.description).toContain("rate limit");
   expect(some.description).toContain("1 track could not be added");
+
+  const lost = summarizeRun([{ ...row("A", "not_started"), status: "unknown" }], { rateLimited: false });
+  expect(lost.status).toBe("error");
+  expect(lost.title).toBe("Couldn't confirm the playlists");
+  expect(lost.description).toContain("may or may not exist");
 
   const none = summarizeRun([row("A", "failed"), row("B", "not_started")], { rateLimited: false });
   expect(none.status).toBe("error");
