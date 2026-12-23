@@ -1,20 +1,21 @@
 # STATE (rewritten 2026-12-23; older entries in `docs/log/2026-12.md`)
 
 ## Now
-- Last code merge is #156 (2026-12-23), Export Library (`/export/library`,
-  `GET /api/likes/playlists`): live, signed-in flow not yet run by Cole.
-- **Job platform, phase one** (read `docs/plans/job-platform/README.md`): the
-  ten contracts are merged (#159; nine decisions in `docs/decisions.md`).
-  #158, instrumentation and baseline SQL, waits for Cole; nothing is live.
+- Last code merge is #158 (2026-12-23), job-run instrumentation, merged by
+  Cole; deploy and live check not confirmed by this handoff. Export Library
+  (#156) is live, signed-in flow not yet run by Cole. **Job platform** (read
+  `docs/plans/job-platform/README.md`): the ten contracts are merged (#159).
+- **Public tool pages:** ten live under `/tools/`; the five from #155 have no
+  screenshot. The home grid has 15 cards (#161, #163). No open PRs.
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%; nothing
   in its pre-registration has been run against production.
 - PostHog is built in, recording off (Cole, 2026-12-22); it sends nothing
   until Cole sets the two repository variables and redeploys.
 
 ## Next
-0. **Job platform (Cole):** review #158 (`soundcloud-client.js`, `docs/sql/`),
-   merge, run one Like Manager unlike and check its row; then run
-   `analysis-job-baseline.sql` and fill `baseline.md`.
+0. **Cole:** run one Like Manager unlike, check its row, run
+   `analysis-job-baseline.sql`, fill `baseline.md`. Capture the five missing
+   tool-page screenshots (1280 wide; `screenshot` in `lib/tool-pages.ts`).
 1. **Experiment 1 (Cole):** look at `/dashboard/?first-run=preview` at your
    own width; run the baseline query, choose the MDE and fill sections 8, 9
    and 16 of `docs/experiments/2026-11-activation-guided-first-run.md`; then
@@ -42,12 +43,11 @@
    `gate-usage-report.spec.ts:57` (causes in the log).
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
-   Undecided: worktrees `feat-bulk-run` and `feat-home-stats-faq` (clean).
-   Until #158 merges: `feat-job-run-instrumentation`.
+   Undecided: worktrees `feat-bulk-run`, `feat-home-stats-faq`, and
+   `feat-job-run-instrumentation` (merged). Untracked: `brag-output*/`.
 
 ## Decisions
-All settled decisions are in `docs/decisions.md` and are binding (newest:
-the 150-line CLAUDE.md, #149; the landing page's product loop).
+All settled decisions are in `docs/decisions.md` and are binding.
 
 ## Landmines
 Full list: `docs/internal/LANDMINES.md`. For the work above:
