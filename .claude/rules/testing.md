@@ -33,6 +33,8 @@ paths:
   `tests/routes/token-lifecycle.integration.test.js`,
   `catalog-reads.integration.test.js`,
   `experiment-readout.integration.test.js`,
-  `downloads-usage.integration.test.js` (`--runInBand` when two run together).
+  `downloads-usage.integration.test.js` (`--runInBand` when two run together),
+  `tests/job-trace.integration.test.js` (the baseline SQL against the trace
+  exporter; it touches only users whose id starts with `jt-`).
 - `tests/setup-env.js` supplies dummy SoundCloud credentials so `npm test`
   loads on a fresh clone; do not remove it.
