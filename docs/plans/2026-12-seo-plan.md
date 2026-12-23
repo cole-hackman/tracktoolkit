@@ -83,9 +83,12 @@ Console's queries report or a keyword tool before writing copy):
 | Following Manager | soundcloud who doesn't follow back, mass unfollow soundcloud |
 | Set → Playlist | 1001tracklists to soundcloud playlist, dj set tracklist playlist |
 
-Then, if the first five earn impressions: Health Check (remove blocked
-tracks), Keyword Search (remove a track from all playlists), Repost Manager,
-Export, Playlist Cloner.
+Second batch, built 2026-12-22 at Cole's request (before any impression
+data): Health Check (`playlist-health-check`), Keyword Search
+(`playlist-keyword-search`), Repost Manager (`repost-manager`), Export
+(`export`) and Playlist Cloner (`playlist-cloner`). Their screenshot slots
+are null until Cole takes them. Export and Playlist Cloner have no feature
+card on the home page; the footer and `/tools/` link to them.
 
 Cost: five pages of copy and screenshots, one shared page component, one
 data module. No server change: Express already serves any route in `out/`.
