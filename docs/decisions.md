@@ -1,6 +1,35 @@
 # Decisions
 
-Settled choices agents must not undo. Moved word for word from the Decisions section of docs/internal/STATE.md on 2026-11-12 (64 entries). Equally binding as if they were still in the state file.
+Settled choices agents must not undo. Moved word for word from the Decisions section of docs/internal/STATE.md (64 entries on 2026-11-12; the three newest sections on 2026-12-22). Equally binding as if they were still in the state file. New decisions go at the top.
+
+### From the 2026-12-20 genre-families session
+- **Growth genre focus offers 28 families and matches through
+  `server/lib/genre-canon.js`** against `server/lib/genre-taxonomy.json`
+  (PR #143, merged 2026-12-21). Scope is the Growth focus only: no admin console
+  change, no new column, `tracks.genreNormalized` untouched. The
+  genre-search suggestion chips stay at the first 15. Decided by Cole,
+  2026-12-20.
+### From the 2026-12-09 home-stats-and-FAQ session
+- **Landing figures come from `/api/stats/public` at runtime**, over a
+  snapshot baked into the HTML (`lib/public-stats.ts`), and round down. Not
+  baked at build time: the build would depend on production being reachable,
+  and the page would go stale again between deploys.
+- **The FAQ is one list, `lib/faq.ts`**: `/faq` renders all of it and its
+  FAQPage JSON-LD, and the landing teaser picks entries from it.
+
+### From the 2026-11-23 experiments session
+- **Flags are configured by App Service settings, not a database row**: it is
+  what every other runtime switch here is, and it puts no read on the request
+  path. The cost is that `infra/deploy.sh` wipes them (see Landmines).
+- **Exposures are a table (`experiment_exposures`), not an operation-log
+  action**: the unique (user, experiment) is the once-only guarantee, and it
+  keeps exposure rows out of every `operation_logs` aggregate.
+- **The assignment unit is the SoundCloud id**, so a person who deletes and
+  re-registers keeps their arm.
+- **One look.** The readout withholds the comparison between arms until
+  enrolment has closed and every 7-day window has.
+- **Staged rollouts halt by hand.** The console computes the gate; a person
+  sets the percent to 0.
 
 ### From the 2026-11-10 downloads-usage session
 - **Gate downloads are logged server-side, via the page** (Cole, 2026-11-10):
@@ -95,8 +124,12 @@ Settled choices agents must not undo. Moved word for word from the Decisions sec
   `/api/stats/public` (lifetime users + lifetime tracks processed from the
   `metrics` table, refreshed daily by the retention job) instead of hand-copied
   numbers.
-- CLAUDE.md is the single authoritative project brief; AGENTS.md is only a
-  pointer at it. Do not re-fork the two (2026-08-25).
+- CLAUDE.md is the single authoritative project brief (2026-08-25). AGENTS.md,
+  which had become a pointer at it, was removed on Cole's request (2026-12-09);
+  do not bring back a second copy of the brief.
+  Since 2026-12-22 (Cole, PR #149) it is a 150-line brief: detail tied to
+  particular files is in `.claude/rules/`, and what the code comments
+  already say is not repeated.
 - `express.json()` stays the ONLY body parser — it is load-bearing CSRF defense.
   Adding `express.urlencoded()` breaks the fail-closed invariant that
   tests/routes/feedback-authz.test.js guards (2026-08-25).
@@ -264,4 +297,3 @@ Settled choices agents must not undo. Moved word for word from the Decisions sec
   catalog (secret-link sources are not harvested). Share-menu tracking
   (`ref`, `si`, `utm_*`) is dropped before `/resolve`; a short link's token
   comes back from the resolve redirect as a non-enumerable `secretToken`.
-

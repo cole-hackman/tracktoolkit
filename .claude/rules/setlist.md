@@ -12,7 +12,7 @@ paths:
   with a captcha (checked 2026-11-02); getting past that is circumventing a
   bot check. The tool works on text the user pastes from their own browser,
   and `sourceUrl` is printed in the description, never requested. Do not call
-  its `/ajax/get_medialink.php` in bulk either (Landmines, STATE.md).
+  its `/ajax/get_medialink.php` in bulk either (`docs/internal/LANDMINES.md`).
 - Parser and ranking: `frontend-UI/src/lib/setlist.ts` with `library-match.ts`,
   pinned against two real sets in `e2e/fixtures/setlists/`.
 - Only a confident, fully playable match is pre-selected; every line not

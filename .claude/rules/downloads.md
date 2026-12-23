@@ -12,7 +12,7 @@ paths:
 
 # Downloads
 
-The decisions are in STATE.md (2026-10-08, 2026-11-03, 2026-11-04,
+The decisions are in `docs/decisions.md` (2026-10-08, 2026-11-03, 2026-11-04,
 2026-11-10); the mechanics are commented in the files named here.
 
 - The server never touches a file: it exchanges SoundCloud's own download

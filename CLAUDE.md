@@ -18,8 +18,8 @@ SoundCloud is named only as the platform.
 
 ## Every session
 
-- Read `docs/internal/STATE.md` first: Now, Next, Decisions, Landmines. Its
-  Decisions and `docs/decisions.md` are settled; do not rework one unasked.
+- Read `docs/internal/STATE.md` first. `docs/decisions.md` is settled: do not
+  rework a decision unasked. `docs/internal/LANDMINES.md` is what has broken.
 - Work in `.worktrees/<branch>` cut from `origin/main` (symlink `node_modules`
   from the main checkout). The main checkout is shared by concurrent sessions:
   on 2026-10-08 one switched branches under another and an edit was lost.
@@ -84,8 +84,8 @@ E2E_PORT=4211 npm --prefix frontend-UI run test:e2e   # runs against frontend-UI
   `components/brand/Logo.tsx` is generated (`docs/brand/tools/`).
 - `app/terms/page.tsx`: `GOVERNING_LAW_STATE` is a placeholder Cole must fill.
 - `tools/uptime-worker/`: Cloudflare Worker, deployed by hand by Cole.
-- `docs/internal/`: MIGRATION, ANALYSIS, DATA-COLLECTION, TERMS-CHECK,
-  DESIGN-SYSTEM, TOOL-CONSOLIDATION. `docs/experiments/`: pre-registrations
+- `docs/internal/`: LANDMINES, MIGRATION, ANALYSIS, DATA-COLLECTION,
+  TERMS-CHECK, DESIGN-SYSTEM, TOOL-CONSOLIDATION. `docs/experiments/`: pre-registrations
   and the staged-rollout runbook. `infra/README.md`: operator reference.
 
 ## Rules that hold everywhere (each one follows a break)
