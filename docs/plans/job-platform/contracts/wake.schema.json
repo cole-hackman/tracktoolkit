@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tracktoolkit.com/contracts/wake.schema.json",
+  "title": "Wake (contract C3)",
+  "description": "The only message the queue carries. It says 'look at this job' and nothing a worker may act on without reading the job row: a duplicated, delayed, reordered or lost wake is harmless, because the worker decides from the jobs table and a sweeper re-publishes a wake for any job left queued with none.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "job_id", "user_key", "reason", "not_before"],
+  "properties": {
+    "v": { "const": 1 },
+    "job_id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "user_key": {
+      "description": "Partition and ordering key: the jobs.user_id. One user's wakes stay in order on one partition.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "reason": { "enum": ["submit", "resume", "retry", "unpark", "cancel", "sweep"] },
+    "not_before": {
+      "description": "Unix milliseconds. 0 means now. A runtime must not deliver the wake earlier.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "traceparent": {
+      "description": "W3C trace context of the submission, so a slice can link to it.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+    }
+  }
+}

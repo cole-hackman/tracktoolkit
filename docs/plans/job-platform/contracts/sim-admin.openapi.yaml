@@ -1,0 +1,193 @@
+# CONTRACT C6 (second half): the SoundCloud simulator's admin API.
+#
+# The simulator serves the same paths the Client in scclient.go calls, with
+# state: accounts with likes, followings, reposts and playlists, and rate
+# limits per application. Everything under /__sim/ is for tests, the replay
+# harness and the checker. It is never rate-limited and never exists in
+# production.
+openapi: 3.1.0
+info:
+  title: SoundCloud simulator admin API
+  version: 1.0.0-proposed
+paths:
+  /__sim/reset:
+    post:
+      summary: Clear all state, limits, latency and fault rules
+      responses: { '204': { description: Cleared } }
+  /__sim/accounts/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    put:
+      summary: Seed one account
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AccountState' } } }
+      responses: { '204': { description: Seeded } }
+  /__sim/accounts/{id}/state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      summary: The true state of one account, for the checker
+      responses:
+        '200':
+          description: The state
+          content: { application/json: { schema: { $ref: '#/components/schemas/AccountState' } } }
+  /__sim/applylog:
+    get:
+      summary: Every request the simulator received
+      description: One entry per request, in arrival order. `apply_seq` orders the ones that changed state.
+      parameters:
+        - { name: since, in: query, schema: { type: integer, minimum: 0, default: 0 }, description: Return entries with seq greater than this }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 1000 } }
+      responses:
+        '200':
+          description: Entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries: { type: array, items: { $ref: '#/components/schemas/ApplyEntry' } }
+                  next: { type: [integer, 'null'] }
+  /__sim/limits:
+    put:
+      summary: Set the rate limits
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [buckets]
+              properties:
+                buckets:
+                  type: array
+                  items:
+                    type: object
+                    required: [bucket, windowSec, allowance]
+                    properties:
+                      bucket: { type: string, enum: [general, likes, reposts, search, playback, downloads] }
+                      windowSec: { type: integer, minimum: 1 }
+                      allowance: { type: integer, minimum: 0, description: '0 with unlimited=false blocks the bucket' }
+                      unlimited: { type: boolean, default: false }
+                      window: { type: string, enum: [fixed, sliding], default: fixed, description: 'SoundCloud does not say which it uses; calibrated from recorded headers' }
+                sendRetryAfter: { type: boolean, default: true }
+                headers:
+                  type: string
+                  enum: [present, missing, minus_one]
+                  default: present
+                  description: What the X-RateLimit-* headers look like; SoundCloud has sent all three.
+      responses: { '204': { description: Set } }
+  /__sim/latency:
+    put:
+      summary: Set the latency distribution per endpoint class
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties:
+                description: Keyed by 'class:METHOD' as in the call summary (cutover.md).
+                type: object
+                required: [edgesMs, counts]
+                properties:
+                  edgesMs: { type: array, items: { type: integer } }
+                  counts: { type: array, items: { type: integer }, description: 'One more than edgesMs; the histogram production recorded' }
+      responses: { '204': { description: Set } }
+  /__sim/faults:
+    post:
+      summary: Add a fault rule
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FaultRule' } } }
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+    delete:
+      summary: Remove every fault rule
+      responses: { '204': { description: Removed } }
+  /__sim/token:
+    post:
+      summary: Stand-in for the token endpoint (token-api.md) where there is no web app
+      description: Takes the same body, checks no signature, and answers the same shapes. Fault rules of kind token_* apply to it.
+      responses:
+        '200': { description: A token for the simulator }
+        '409': { description: A refusal code }
+components:
+  schemas:
+    AccountState:
+      type: object
+      properties:
+        likes: { type: array, items: { type: integer } }
+        followings: { type: array, items: { type: integer } }
+        reposts:
+          type: array
+          items:
+            type: object
+            required: [kind, id]
+            properties: { kind: { type: string, enum: [track, playlist] }, id: { type: integer } }
+        playlists:
+          type: array
+          items:
+            type: object
+            required: [id, trackIds]
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              sharing: { type: string, enum: [public, private] }
+              trackIds: { type: array, items: { type: integer } }
+              hiddenTrackIds: { type: array, items: { type: integer }, description: Counted in track_count but left out of a default read }
+    ApplyEntry:
+      type: object
+      required: [seq, t, account, method, op, applied, delivered, status]
+      properties:
+        seq: { type: integer }
+        t: { type: integer, description: Unix nanoseconds }
+        req: { type: string }
+        account: { type: integer }
+        method: { type: string }
+        op: { type: string, description: 'like | unlike | unfollow | unrepost | playlist_create | playlist_put | playlist_delete | read' }
+        target: { type: [integer, 'null'] }
+        applied: { type: boolean, description: The request changed state }
+        effective: { type: boolean, description: 'false when it was applied against a state that already held (a redundant call)' }
+        apply_seq: { type: [integer, 'null'] }
+        delivered: { type: boolean, description: The response reached the caller }
+        status: { type: integer }
+        fault: { type: [string, 'null'], description: The rule that fired, if any }
+    FaultRule:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum:
+            - error_before_apply      # 5xx, nothing changed
+            - error_after_apply       # 5xx, but the change was made
+            - drop_after_apply        # the change was made and the connection closed with no response
+            - timeout                 # no response until the client gives up; `applies` says whether the change was made
+            - slow_body
+            - status_401
+            - status_403
+            - status_422
+            - spam_warning
+            - rate_limit_storm        # 429 to everything matched, with or without Retry-After
+            - stale_read              # reads return the state from before the last write for `staleMs`
+            - token_unavailable
+            - token_slow
+        match:
+          type: object
+          properties:
+            account: { type: integer }
+            op: { type: string }
+            method: { type: string }
+        probability: { type: number, minimum: 0, maximum: 1, default: 1 }
+        count: { type: integer, minimum: 1, description: Stop after firing this many times }
+        seed: { type: integer, description: Makes a probabilistic rule repeatable }
+        applies: { type: boolean }
+        staleMs: { type: integer }
+        status: { type: integer, description: For error_* kinds; default 503 }
