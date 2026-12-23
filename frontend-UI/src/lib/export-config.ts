@@ -1,5 +1,5 @@
 import type { ElementType } from "react";
-import { Heart, ListMusic, Repeat2, Users } from "lucide-react";
+import { Heart, Library, ListMusic, Repeat2, Users } from "lucide-react";
 import {
   followingsToCsv,
   followingsToTxt,
@@ -20,6 +20,13 @@ export interface ExportFeature {
 }
 
 export const EXPORT_FEATURES: ExportFeature[] = [
+  {
+    id: "library",
+    title: "Export Library",
+    description: "One CSV of your liked tracks and every track in the playlists you choose",
+    icon: Library,
+    path: "/export/library",
+  },
   {
     id: "likes",
     title: "Export Likes",

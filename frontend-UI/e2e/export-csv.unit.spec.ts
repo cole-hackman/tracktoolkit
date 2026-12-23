@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { csvEscape } from "../src/lib/csv";
-import { escapeCsvCell, followingsToCsv, repostsToCsv, tracksToCsv } from "../src/lib/export";
+import { escapeCsvCell, followingsToCsv, libraryToCsv, repostsToCsv, tracksToCsv } from "../src/lib/export";
 
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "viewport-independent unit tests");
@@ -93,4 +93,23 @@ test("the header row of each writer is unchanged", () => {
     "username,display_name,permalink_url,followers_count,track_count,user_id"
   );
   expect(repostsToCsv([]).split("\n")[0]).toBe("type,title,artist,permalink_url,created_at,id");
+});
+
+test("libraryToCsv writes a row per track per section, with where it came from", () => {
+  const track = { id: 7, title: "T", user: { username: "a" }, permalink_url: "https://soundcloud.com/a/t" };
+  const csv = libraryToCsv([
+    { source: "likes", tracks: [track] },
+    {
+      source: "liked-playlist",
+      playlist: { title: "=Set", owner: "@dj", permalink_url: "https://soundcloud.com/dj/sets/s" },
+      tracks: [track, { id: 8, title: "", user: {} }],
+    },
+    { source: "my-playlist", playlist: { title: "Empty" }, tracks: [] },
+  ]);
+  expect(csv.split("\n")).toEqual([
+    "source,playlist,playlist_owner,playlist_url,position,title,artist,permalink_url,track_id",
+    '"Liked tracks","","","","1","T","a","https://soundcloud.com/a/t","7"',
+    `"Liked playlist","'=Set","'@dj","https://soundcloud.com/dj/sets/s","1","T","a","https://soundcloud.com/a/t","7"`,
+    `"Liked playlist","'=Set","'@dj","https://soundcloud.com/dj/sets/s","2","Untitled","Unknown Artist","","8"`,
+  ]);
 });

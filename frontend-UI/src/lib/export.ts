@@ -244,6 +244,49 @@ export function repostsToCsv(reposts: ExportRepost[]): string {
   return [header, ...rows].join("\n");
 }
 
+export type LibrarySource = "likes" | "my-playlist" | "liked-playlist";
+
+/** One block of the library export: the liked tracks, or one playlist. */
+export interface LibrarySection {
+  source: LibrarySource;
+  /** Absent for the liked tracks. */
+  playlist?: { title?: string; owner?: string; permalink_url?: string | null };
+  tracks: ExportTrack[];
+}
+
+const LIBRARY_SOURCE_LABELS: Record<LibrarySource, string> = {
+  likes: "Liked tracks",
+  "my-playlist": "My playlist",
+  "liked-playlist": "Liked playlist",
+};
+
+/**
+ * The whole library as one sheet: a row per track per place it appears, so a
+ * track in three playlists is three rows and `source` / `playlist` say where.
+ * `position` is the track's 1-based place in that list.
+ */
+export function libraryToCsv(sections: LibrarySection[]): string {
+  const header = "source,playlist,playlist_owner,playlist_url,position,title,artist,permalink_url,track_id";
+  const rows = sections.flatMap((section) =>
+    section.tracks.map((track, i) =>
+      [
+        LIBRARY_SOURCE_LABELS[section.source],
+        section.playlist?.title?.trim() || "",
+        section.playlist?.owner?.trim() || "",
+        section.playlist?.permalink_url || "",
+        i + 1,
+        track.title?.trim() || "Untitled",
+        getArtistName(track.user),
+        track.permalink_url || "",
+        track.id,
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    )
+  );
+  return [header, ...rows].join("\n");
+}
+
 export const TRACK_FORMAT_LABELS: Record<TrackExportFormat, string> = {
   "title-artist": "Title - Artist (.txt)",
   "title-artist-url": "Title - Artist + URL (.txt)",
