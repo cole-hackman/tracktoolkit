@@ -1,12 +1,13 @@
 # STATE (rewritten 2026-12-23; older entries in `docs/log/2026-12.md`)
 
 ## Now
-- Last code merge is #158 (2026-12-23), job-run instrumentation, merged by
-  Cole; deploy and live check not confirmed by this handoff. Export Library
-  (#156) is live, signed-in flow not yet run by Cole. **Job platform** (read
+- **Split by Genre** (admin-only, `/split-by-genre`; branch
+  `feat/split-by-genre`, rules in `.claude/rules/genre-split.md`): built and
+  tested; a real create run has not been done. Export Library (#156) is live,
+  signed-in flow not yet run by Cole. **Job platform** (read
   `docs/plans/job-platform/README.md`): the ten contracts are merged (#159).
 - **Public tool pages:** ten live under `/tools/`; the five from #155 have no
-  screenshot. The home grid has 15 cards (#161, #163). No open PRs.
+  screenshot. The home grid has 15 cards (#161, #163).
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%; nothing
   in its pre-registration has been run against production.
 - PostHog is built in, recording off (Cole, 2026-12-22); it sends nothing
@@ -23,7 +24,8 @@
 2. **Write flows never run live** (they need Cole's account; steps in the
    log): the design-system pages (#110), a private-playlist clone (#103), a
    Set → Playlist create (#98, the 4,000-character description is a guess),
-   a folder-mode download run, both Sort Likes players (then pick one), and
+   a folder-mode download run, both Sort Likes players (then pick one), a
+   Split by Genre create (start with one small group), and
    removing a blocked track in Health Check (first live proof of the
    all-access read; then count `[playlist-rewrite] refused short read`).
 3. **Node exit-137 kills:** cause unknown, quiet since #105 (2026-11-04), not
@@ -37,13 +39,12 @@
    activation metric cannot see them); clone, compare and from-likes still
    answer 500 for SoundCloud errors; bulk-remove, bulk-add and search-tracks
    mount the limiter before the validator; comments in `soundcloud-client.js`
-   and `tests/growth-ledger-restart.test.js` still say "see CLAUDE.md" for
-   sections now in `.claude/rules/`.
+   and `tests/growth-ledger-restart.test.js` still say "see CLAUDE.md".
 7. Flaky e2e, not fixed: `mobile-nav.spec.ts:95`, `growth-genre.spec.ts:35`,
    `gate-usage-report.spec.ts:57` (causes in the log).
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
-   Undecided: worktrees `feat-bulk-run`, `feat-home-stats-faq`, and
+   Undecided worktrees: `feat-bulk-run`, `feat-home-stats-faq`,
    `feat-job-run-instrumentation` (merged). Untracked: `brag-output*/`.
 
 ## Decisions
