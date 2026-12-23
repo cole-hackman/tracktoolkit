@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { recordScResponse, recordScRetry, takeScSummary } from './sc-call-summary.js';
 
 const tokenContext = new AsyncLocalStorage();
 
@@ -29,4 +30,50 @@ export function getScCallCount() {
 /** A fresh metrics bag for a caller that owns the request lifetime. */
 export function createScMetrics() {
   return { scCalls: 0 };
+}
+
+/**
+ * Record one SoundCloud exchange (status, latency, rate-limit headers) against
+ * the current request. Measurement only: it must never fail the call it
+ * describes, so anything it throws is dropped. See sc-call-summary.js.
+ */
+export function recordScCall(observation) {
+  try {
+    const metrics = tokenContext.getStore()?.metrics;
+    if (metrics) recordScResponse(metrics, observation);
+  } catch { /* measurement never breaks a request */ }
+}
+
+/** Count a re-send the client made on its own ('429' or 'gateway'). */
+export function countScRetry(kind) {
+  try {
+    const metrics = tokenContext.getStore()?.metrics;
+    if (metrics) recordScRetry(metrics, kind);
+  } catch { /* measurement never breaks a request */ }
+}
+
+/**
+ * The call summary since the last one taken in this context, or null. Taking
+ * it starts a new one (logOperation calls this once per row it writes).
+ */
+export function takeScCallSummary() {
+  try {
+    return takeScSummary(tokenContext.getStore()?.metrics);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The run a write request belongs to (server/lib/run-info.js). Kept on the
+ * context so logOperation can stamp it on the row without every handler
+ * passing it along.
+ */
+export function setRunInfo(run) {
+  const store = tokenContext.getStore();
+  if (store) store.run = run;
+}
+
+export function getRunInfo() {
+  return tokenContext.getStore()?.run ?? null;
 }

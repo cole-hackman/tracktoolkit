@@ -1,6 +1,8 @@
 import prisma from './prisma.js';
 import logger from './logger.js';
 import { storedErrorText } from './safe-error.js';
+import { getRunInfo, takeScCallSummary } from './token-context.js';
+import { stampRun } from './run-info.js';
 
 /**
  * Returns a function that, when called, returns the elapsed time in milliseconds.
@@ -196,6 +198,17 @@ export async function logOperation({
     if (Array.isArray(targetUserIds) && targetUserIds.length > 0) {
       mergedMetadata.targetUserIds = targetUserIds.map(Number).filter(n => !isNaN(n));
     }
+
+    // Baseline measurement (docs/plans/job-platform/): which user-level run
+    // this request belongs to, and what SoundCloud answered while it ran.
+    // Both are read from the request's token context, synchronously, so the
+    // handlers pass nothing. `view:` and `read:` rows are not runs.
+    const run = getRunInfo();
+    if (run && !action.startsWith('view:') && !action.startsWith('read:')) {
+      mergedMetadata.run = stampRun(run);
+    }
+    const scSummary = takeScCallSummary();
+    if (scSummary) mergedMetadata.sc = scSummary;
 
     await prisma.operationLog.create({
       data: {

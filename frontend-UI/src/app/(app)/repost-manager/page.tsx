@@ -35,6 +35,7 @@ import { removeItemsFromRepostsCache } from "@/lib/queries";
 import { useProgressiveReposts, progressiveStatus, selectAllLabel } from "@/lib/progressive";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { matchesSearch, searchTerms } from "@/lib/list-search";
+import { runField, startRun } from "@/lib/run-id";
 
 interface Repost {
   id: number;
@@ -144,6 +145,7 @@ export default function RepostManagerPage() {
       const CHUNK = 100;
       const removedIds = new Set<number>();
       let rateLimited = false;
+      const run = startRun(items.length, CHUNK);
 
       setRemoveProgress({ current: 0, total: items.length });
 
@@ -152,7 +154,7 @@ export default function RepostManagerPage() {
         const response = await apiFetch("/api/reposts/bulk-remove", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: chunk }),
+          body: JSON.stringify({ items: chunk, ...runField(run, i / CHUNK) }),
         });
 
         if (response.status === 429) {

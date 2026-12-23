@@ -27,6 +27,7 @@ import { invalidateDashboardSummary, removeUsersFromFollowingsCache } from "@/li
 import { useProgressiveFollowings, useProgressiveFollowers, progressiveStatus, selectAllLabel } from "@/lib/progressive";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { matchesSearch, searchTerms } from "@/lib/list-search";
+import { runField, startRun } from "@/lib/run-id";
 
 interface Following {
   id: number;
@@ -159,6 +160,7 @@ export default function FollowingManagerPage() {
     const CHUNK_SIZE = 50;
     const allUserIds = Array.from(selected);
     const successfullyRemoved = new Set<number>();
+    const run = startRun(allUserIds.length, CHUNK_SIZE);
     // Set when the server stopped the run (SoundCloud's rate limit, or another
     // unfollow already running for this account); later chunks would fail too.
     let stopped: "rate-limited" | "busy" | null = null;
@@ -171,7 +173,7 @@ export default function FollowingManagerPage() {
           const response = await apiFetch("/api/followings/bulk-unfollow", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ userIds: chunk }),
+            body: JSON.stringify({ userIds: chunk, ...runField(run, i / CHUNK_SIZE) }),
           });
 
           if (response.ok) {

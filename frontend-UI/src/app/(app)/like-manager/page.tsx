@@ -27,6 +27,7 @@ import { invalidateDashboardSummary, removeTracksFromLikesCache } from "@/lib/qu
 import { useProgressiveLikes, progressiveStatus, selectAllLabel } from "@/lib/progressive";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { matchesSearch, searchTerms } from "@/lib/list-search";
+import { runField, startRun } from "@/lib/run-id";
 
 interface Track {
   id: number;
@@ -149,6 +150,7 @@ export default function LikeManagerPage() {
       const trackIds = Array.from(selected);
       const BATCH_SIZE = 100;
       const totalBatches = Math.ceil(trackIds.length / BATCH_SIZE);
+      const run = startRun(trackIds.length, BATCH_SIZE);
       const allResults: Array<{ trackId: number; status: string; error?: string }> = [];
       let completed = 0;
       // Set when the server stopped the run: SoundCloud's rate limit, or
@@ -169,7 +171,7 @@ export default function LikeManagerPage() {
         const response = await apiFetch("/api/likes/tracks/bulk-unlike", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ trackIds: batchIds }),
+          body: JSON.stringify({ trackIds: batchIds, ...runField(run, i) }),
         });
 
         if (response.ok) {
