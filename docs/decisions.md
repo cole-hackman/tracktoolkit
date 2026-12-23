@@ -2,6 +2,16 @@
 
 Settled choices agents must not undo. Moved word for word from the Decisions section of docs/internal/STATE.md (64 entries on 2026-11-12; the three newest sections on 2026-12-22). Equally binding as if they were still in the state file. New decisions go at the top.
 
+### From the 2026-12-23 landing and tool-pages session
+- **The home page's features grid has 15 cards** (Cole, 2026-12-23): Export,
+  Playlist Cloner and Playlist Compare were added at his request (#161, #163).
+  A tool with a public page links to it ("Learn more"); the rest open the tool.
+- **A playlist with no artwork shows its first four tracks as a grid**, not
+  the owner's avatar, and a plain grey tile while covers load (Cole,
+  2026-12-22; #146, #150).
+- **The Following Manager screenshot blurs account names and avatars** (Cole,
+  2026-12-22; #153). A retake must do the same.
+
 ### From the 2026-12-23 job-platform phase-one session
 All nine decided by Cole on 2026-12-23; the reasons are in
 `docs/plans/job-platform/contracts/`.
