@@ -142,7 +142,7 @@ Frontend:
 | `security-and-session.md` | cookie, CSRF layers, CORS, callback allowlist, CSP, redirects, robots |
 | `validation-and-errors.md` | any route: validators, limiters, `scRequest`, error text, logging |
 | `playlist-writes.md` | anything that PUTs a playlist; keyword search, paging, covers |
-| `downloads.md`, `sort-likes.md`, `setlist.md`, `growth.md` | those tools |
+| `downloads.md`, `sort-likes.md`, `genre-split.md`, `setlist.md`, `growth.md` | those tools |
 | `flags-experiments.md` | flags, exposures, readout, rollouts |
 | `feedback.md`, `admin.md`, `public-stats.md` | feedback form and closed vote; admin API, CSV guard, console; public figures |
 | `frontend-ui.md` | any frontend file: primitives, tokens, layout contracts |

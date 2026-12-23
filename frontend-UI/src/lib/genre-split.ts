@@ -156,9 +156,14 @@ export function buildGroups(
   }
 
   const label = (slug: string) => labels[slug] ?? slug;
+  // In subgenre view a family's own group holds what its named subgenres did
+  // not take, so it says so: "House (other)" beside "Deep House".
+  const familiesWithSubgenres = new Set(
+    mode === "subgenre" ? [...bySlug].filter(([key, b]) => key !== b.family).map(([, b]) => b.family) : [],
+  );
   const groups = [...bySlug].map(([key, bucket]) => ({
     key,
-    label: label(key),
+    label: familiesWithSubgenres.has(key) ? `${label(key)} (other)` : label(key),
     familyLabel: label(bucket.family),
     trackIds: bucket.items.map((c) => c.id),
     fromTags: bucket.items.filter((c) => c.via === "tag").length,
@@ -270,6 +275,9 @@ export function summarizeRun(rows: ResultRow[], { rateLimited }: { rateLimited: 
         : `SoundCloud stopped responding; ${plural(notStarted.length, "playlist")} ${notStarted.length === 1 ? "was" : "were"} not started.`,
     );
   }
+  if (made > 0 && failed.length + notStarted.length > 0) {
+    sentences.push("Those are still ticked below, so creating again makes only them and no second copy of the rest.");
+  }
   if (missing > 0) {
     sentences.push(`${plural(missing, "track")} could not be added because SoundCloud no longer plays ${missing === 1 ? "it" : "them"}.`);
   }
@@ -281,7 +289,10 @@ export function summarizeRun(rows: ResultRow[], { rateLimited }: { rateLimited: 
   }
   return {
     status: allDone ? "success" : "partial",
-    title: allDone ? "Playlists created" : "Some playlists were created",
+    title:
+      created.length === rows.length
+        ? "Playlists created"
+        : `${created.length} of ${rows.length} playlists created`,
     description: sentences.join(" "),
   };
 }

@@ -130,7 +130,7 @@ test("groups, ticks, an edited name and the create request", async ({ page }) =>
   await expect(page.getByRole("checkbox", { name: "House, 7 tracks" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Techno, 5 tracks" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Pop, 1 track" })).not.toBeChecked();
-  await expect(page.getByText("12 tracks into 2 new private playlists")).toBeVisible();
+  await expect(page.getByText("12 tracks into 2 new private playlists · 3 not included")).toBeVisible();
 
   // Ungrouped tracks are listed, with the text that failed to match.
   await page.getByRole("button", { name: "Show details for ungrouped tracks" }).click();
@@ -140,7 +140,7 @@ test("groups, ticks, an edited name and the create request", async ({ page }) =>
   // Subgenre view folds Tech House (1) into House and keeps Deep House (6).
   await page.getByRole("button", { name: "Subgenre", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Deep House, 6 tracks" })).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "House, 1 track" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "House (other), 1 track" })).not.toBeChecked();
   await page.getByRole("button", { name: "Genre", exact: true }).click();
 
   // Rename House, and see its tracks.
@@ -148,7 +148,7 @@ test("groups, ticks, an edited name and the create request", async ({ page }) =>
   const name = page.getByLabel("Playlist name");
   await expect(name).toHaveValue("Likes · House");
   await name.fill("House & friends");
-  await expect(page.getByText("Deep House · from the genre field").first()).toBeVisible();
+  await expect(page.getByText("Deep House · matched on its genre").first()).toBeVisible();
 
   await checkPage(page);
 
@@ -190,10 +190,22 @@ test("a failed playlist is reported and stays ticked", async ({ page }) => {
   await chooseLikes(page);
   await page.getByRole("button", { name: "Create 2 playlists" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Create 2 playlists" }).click();
-  await expect(page.getByRole("heading", { name: "Some playlists were created" })).toBeVisible();
-  await expect(page.getByText("not created: SoundCloud refused this playlist")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "1 of 2 playlists created" })).toBeVisible();
+  await expect(page.getByText("SoundCloud refused this playlist")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Techno, 5 tracks" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "House, 7 tracks" })).not.toBeChecked();
+  await expect(page.locator("#main-content").getByText("Those are still ticked below")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create 1 playlist" })).toBeEnabled();
+});
+
+test("tick all and untick all", async ({ page }) => {
+  await open(page);
+  await chooseLikes(page);
+  await page.getByRole("button", { name: "Tick all" }).click();
+  await expect(page.getByRole("checkbox", { name: "Pop, 1 track" })).toBeChecked();
+  await page.getByRole("button", { name: "Untick all" }).click();
+  await expect(page.locator("#split-groups").getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(page.getByText("Tick at least one group.")).toBeVisible();
 });
 
 test("change source returns to the picker", async ({ page }) => {

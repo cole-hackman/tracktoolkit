@@ -70,6 +70,8 @@ test("subgenre mode: a small subgenre joins its family's group", () => {
     ["techno", 3],
   ]);
   expect(groups[0].familyLabel).toBe("House");
+  // The family's own group holds what the named subgenres did not take.
+  expect(groups.map((g) => g.label)).toEqual(["Deep House", "House (other)", "Techno"]);
 });
 
 test("subgenre mode with a minimum of 1 folds nothing", () => {
@@ -163,6 +165,8 @@ test("run summaries", () => {
 
   const some = summarizeRun([row("A", "created", 3, 1), row("B", "failed"), row("C", "not_started")], { rateLimited: true });
   expect(some.status).toBe("partial");
+  expect(some.title).toBe("1 of 3 playlists created");
+  expect(some.description).toContain("no second copy");
   expect(some.description).toContain("1 playlist could not be created.");
   expect(some.description).toContain("rate limit");
   expect(some.description).toContain("1 track could not be added");

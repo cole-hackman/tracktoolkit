@@ -110,7 +110,7 @@ function TrackList({
             ? track?.genre
               ? `Genre field says “${track.genre}”`
               : "No genre or tags"
-            : `${showGenre && genre ? `${genre} · ` : ""}${c.via === "tag" ? "from a tag" : "from the genre field"}`;
+            : `${showGenre && genre ? `${genre} · ` : ""}${c.via === "tag" ? "matched on a tag" : "matched on its genre"}`;
           return (
             <li key={id} className="min-w-0 px-3 py-2">
               <span className="block truncate text-sm font-medium text-foreground">{track?.title ?? "Untitled track"}</span>
@@ -345,18 +345,25 @@ function SplitByGenreTool() {
           >
             <ul className="space-y-2">
               {outcome.rows.map((row, index) => (
-                <li key={`${row.title}-${index}`} className="min-w-0 text-sm">
+                <li key={`${row.title}-${index}`} className="flex min-w-0 items-start justify-between gap-3 text-sm">
+                  <span className="min-w-0">
                   <span className="font-semibold text-foreground">{row.title}</span>{" "}
+                  {row.status !== "created" ? (
+                    <span className="font-semibold text-destructive-text">
+                      {row.status === "failed" ? "Not created. " : "Not started. "}
+                    </span>
+                  ) : null}
                   <span className="text-muted-foreground">
                     {row.status === "created"
                       ? `created with ${count(row.added, "track")}`
                       : row.status === "failed"
-                        ? `not created: ${row.error ?? "SoundCloud refused this playlist"}`
-                        : "not started"}
+                        ? `${row.error ?? "SoundCloud refused this playlist"}`
+                        : ""}
                     {row.missing > 0 ? `, ${count(row.missing, "track")} unavailable` : ""}
                     {row.playlists.some((p) => p.incomplete)
                       ? `. A playlist with the first ${count(row.added, "track")} exists; check it before trying again`
                       : ""}
+                  </span>
                   </span>
                   {row.playlists.map((p) =>
                     p.permalink_url ? (
@@ -365,7 +372,7 @@ function SplitByGenreTool() {
                         href={p.permalink_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="ml-2 inline-flex min-h-6 items-center gap-1 font-medium text-primary-text underline underline-offset-2"
+                        className="inline-flex min-h-6 shrink-0 items-center gap-1 font-medium text-primary-text underline underline-offset-2"
                       >
                         Open
                         <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
@@ -488,8 +495,8 @@ function SplitByGenreTool() {
                       label="Smallest group"
                       hint={
                         mode === "subgenre"
-                          ? "A smaller subgenre joins its genre’s group. Groups still under this start unticked."
-                          : "Groups under this start unticked."
+                          ? "Subgenres with fewer tracks are added to their main genre. Groups that are still smaller are left unticked."
+                          : "Groups with fewer tracks are left unticked."
                       }
                     >
                       {(field) => (
@@ -519,6 +526,21 @@ function SplitByGenreTool() {
                       description="None of these tracks has a genre or tag that names one."
                     />
                   ) : (
+                    <>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-primary-text"
+                        disabled={creating}
+                        onClick={() => {
+                          const all = chosen.length === grouping.groups.length;
+                          setTicks(new Map(grouping.groups.map((g) => [g.key, !all])));
+                        }}
+                      >
+                        {chosen.length === grouping.groups.length ? "Untick all" : "Tick all"}
+                      </Button>
+                    </div>
                     <SelectableList label="Genre groups">
                       {grouping.groups.map((group) => {
                         const size = group.trackIds.length;
@@ -549,11 +571,12 @@ function SplitByGenreTool() {
                               </span>
                               <span className="block truncate text-xs text-muted-foreground">
                                 {count(size, "track")}
-                                {group.fromTags > 0 ? ` · ${group.fromTags.toLocaleString()} from tags` : ""}
-                                {parts > 1 ? ` · ${parts} playlists` : ""}
+                                {group.fromTags > 0 ? ` · ${group.fromTags.toLocaleString()} matched on a tag` : ""}
                               </span>
                               <span className="block truncate text-xs text-muted-foreground">
-                                New playlist: {title.trim() || "no name yet"}
+                                {parts > 1
+                                  ? `${parts} playlists (500 each): ${title.trim() || "no name yet"} (1/${parts})…`
+                                  : `New playlist: ${title.trim() || "no name yet"}`}
                               </span>
                             </SelectableRow>
                             {expanded ? (
@@ -587,6 +610,7 @@ function SplitByGenreTool() {
                         );
                       })}
                     </SelectableList>
+                    </>
                   )}
 
                   {grouping.ungrouped.length > 0 ? (
@@ -595,7 +619,7 @@ function SplitByGenreTool() {
                         <div className="min-w-0 flex-1 py-2">
                           <span className="block truncate text-sm font-semibold text-foreground">Ungrouped</span>
                           <span className="block text-xs text-muted-foreground">
-                            {count(grouping.ungrouped.length, "track")} with no genre we recognise. They are not put in any playlist.
+                            {count(grouping.ungrouped.length, "track")} whose genre and tags name no genre we recognise. They are left out of every playlist.
                           </span>
                         </div>
                         <DetailsButton
@@ -616,7 +640,8 @@ function SplitByGenreTool() {
             </Panel>
 
             {grouping && grouping.groups.length > 0 ? (
-              <div className="sticky bottom-[calc(var(--mobile-nav-h)+0.75rem)] z-30 rounded-xl border border-border bg-card p-3 shadow-lg lg:bottom-3">
+              <div className="sticky bottom-[var(--mobile-nav-h)] z-30 -mx-1 bg-background px-1 pb-3 pt-1 lg:bottom-0">
+              <div className="rounded-xl border border-border bg-card p-3 shadow-lg">
                 {creating && progress ? (
                   <ProgressBar
                     className="mb-3"
@@ -630,7 +655,9 @@ function SplitByGenreTool() {
                   <p className="min-w-0 flex-1 text-sm text-muted-foreground">
                     {chosen.length === 0
                       ? "Tick at least one group."
-                      : `${count(chosenTracks, "track")} into ${count(chosenPlaylists, "new private playlist")}`}
+                      : `${count(chosenTracks, "track")} into ${count(chosenPlaylists, "new private playlist")}${
+                          tracks.length > chosenTracks ? ` · ${(tracks.length - chosenTracks).toLocaleString()} not included` : ""
+                        }`}
                   </p>
                   <Button
                     ref={createButtonRef}
@@ -651,6 +678,7 @@ function SplitByGenreTool() {
                 {emptyTitle ? (
                   <p className="mt-2 text-xs text-destructive-text">A ticked group has no playlist name. Open its details to add one.</p>
                 ) : null}
+              </div>
               </div>
             ) : null}
           </>
