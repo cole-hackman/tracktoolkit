@@ -38,7 +38,7 @@ test("tool pages carry three to five questions from lib/faq.ts", () => {
 test("toolPageForHref takes either slash form, and misses a tool with no page", () => {
   expect(toolPageForHref("/combine")?.slug).toBe("combine-playlists");
   expect(toolPageForHref("/combine/")?.slug).toBe("combine-playlists");
-  expect(toolPageForHref("/playlist-health-check")).toBeUndefined();
+  expect(toolPageForHref("/playlist-compare")).toBeUndefined();
 });
 
 test("a FAQ answer links to the tools it is about, not to every page that shows it", () => {
@@ -46,6 +46,7 @@ test("a FAQ answer links to the tools it is about, not to every page that shows 
   expect(toolPagesForQuestion("Can I unlike, unfollow or remove reposts in bulk?").map((p) => p.href)).toEqual([
     "/like-manager",
     "/following-manager",
+    "/repost-manager",
   ]);
 });
 

@@ -17,6 +17,11 @@ Tool pages:
 - Bulk unlike tracks on SoundCloud (Like Manager): https://tracktoolkit.com/tools/like-manager/
 - See who doesn't follow you back on SoundCloud (Following Manager): https://tracktoolkit.com/tools/following-manager/
 - Turn a DJ set's tracklist into a SoundCloud playlist (Set → Playlist): https://tracktoolkit.com/tools/set-to-playlist/
+- Check a SoundCloud playlist for blocked and unavailable tracks (Health Check): https://tracktoolkit.com/tools/playlist-health-check/
+- Remove a track or an artist from all your SoundCloud playlists (Keyword Search): https://tracktoolkit.com/tools/playlist-keyword-search/
+- Remove SoundCloud reposts in bulk (Repost Manager): https://tracktoolkit.com/tools/repost-manager/
+- Export your SoundCloud likes, playlists, followings and reposts (Export): https://tracktoolkit.com/tools/export/
+- Copy a SoundCloud playlist to your account (Playlist Cloner): https://tracktoolkit.com/tools/playlist-cloner/
 
 Guides:
 - SoundCloud's 500-track playlist limit, and how to get past it: https://tracktoolkit.com/guides/soundcloud-500-track-playlist-limit/
