@@ -1,6 +1,8 @@
 // JSON-LD Structured Data for SEO
 // This component injects schema.org structured data into the page
 
+import { SITE_ORIGIN } from "@/lib/seo";
+
 export interface FAQ {
   question: string;
   answer: string;
@@ -98,6 +100,35 @@ export function StructuredData({ faqs = [] }: StructuredDataProps) {
         />
       )}
     </>
+  );
+}
+
+export interface BreadcrumbItem {
+  name: string;
+  /** Path with its trailing slash ("/tools/"). */
+  path: string;
+}
+
+/**
+ * BreadcrumbList for a tool page or a guide (Home › Tools › Combine
+ * Playlists). Every item, the current page included, carries its URL.
+ */
+export function BreadcrumbStructuredData({ items }: { items: BreadcrumbItem[] }) {
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: item.name,
+      item: `${SITE_ORIGIN}${item.path}`,
+    })),
+  };
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+    />
   );
 }
 

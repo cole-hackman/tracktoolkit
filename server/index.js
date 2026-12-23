@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { fileURLToPath } from 'url';
@@ -25,6 +24,7 @@ import { mountStaticSite } from './lib/static-site.js';
 import { RETIRED_PATH_ALIASES } from './lib/retired-paths.js';
 import logger from './lib/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { createCorsPolicy } from './middleware/cors-policy.js';
 import { createScMetrics } from './lib/token-context.js';
 import { createHealthHandler } from './lib/build-info.js';
 
@@ -58,45 +58,7 @@ app.use(securityHeaders);
 app.use(preventKeyLeakage);
 
 // Middleware
-const allowedOrigins = (
-  process.env.APP_URLS ||
-  [process.env.APP_URL, 'http://localhost:5173', 'http://localhost:4173']
-    .filter(Boolean)
-    .join(',')
-)
-  .split(',')
-  .map(o => o.trim())
-  .filter(Boolean);
-
-// Also allow by hostname to be resilient to protocol/canonical differences
-const allowedHostnames = allowedOrigins
-  .map((o) => {
-    try { return new URL(o).hostname; } catch { return null; }
-  })
-  .filter(Boolean);
-
-// Chrome extension credentialed fetches send Origin: chrome-extension://<id>
-const chromeExtensionOrigins = (process.env.CHROME_EXTENSION_IDS || '')
-  .split(',')
-  .map((id) => id.trim())
-  .filter(Boolean)
-  .map((id) => `chrome-extension://${id}`);
-
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    try {
-      const u = new URL(origin);
-      const host = u.hostname;
-      if (host === 'localhost') return callback(null, true);
-      if (chromeExtensionOrigins.includes(origin)) return callback(null, origin);
-      if (allowedOrigins.includes(origin)) return callback(null, true);
-      if (allowedHostnames.includes(host)) return callback(null, true);
-    } catch {}
-    return callback(new Error('Not allowed by CORS'));
-  },
-  credentials: true
-}));
+app.use(createCorsPolicy());
 
 // Response compression
 app.use(compression());
@@ -136,6 +98,8 @@ import growthRoutes from './routes/growth.js';
 import adminRoutes from './routes/admin.js';
 import feedbackRoutes from './routes/feedback.js';
 import statsRoutes from './routes/stats.js';
+import experimentRoutes from './routes/experiments.js';
+import { logFlagConfig } from './lib/flags.js';
 
 // Stricter OAuth rate limiting only where brute-force matters (/login + /callback).
 // /auth/me runs on every app load; coupling it to the OAuth limit broke sessions for heavy users.
@@ -154,6 +118,7 @@ app.use('/api/auth', authRoutes);
 // Public and unauthenticated (README badges). Mounted ahead of the `/api`
 // routers so nothing they register can shadow it.
 app.use('/api/stats', statsRoutes);
+app.use('/api/experiments', experimentRoutes);
 app.use('/api', apiRoutes);
 app.use('/api', growthRoutes);
 app.use('/api/admin', adminRoutes);
@@ -209,6 +174,10 @@ await verifySchema();
 app.listen(PORT, () => {
   logger.info(`Server running on port ${PORT}`);
   logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
+  // What every flag is set to for this boot (percent, start, end, killed), and
+  // any setting that was refused. A settings change restarts the app, so these
+  // lines are also the record of each value a flag has had.
+  logFlagConfig();
   startGrowthScheduler(soundcloudClient);
   // Enforces the stated retention windows (library cache, disconnected and
   // dormant accounts, operation logs, growth history, feedback, catalog

@@ -115,29 +115,26 @@ export const preventKeyLeakage = (req, res, next) => {
 };
 
 /**
+ * A field name that holds a credential. Any name containing password, secret
+ * or token, and a "key" only when a credential word qualifies it (api_key,
+ * apiKey, privateKey, encryption_key...). A bare "key" matched every field
+ * that merely contains the word (`key`, `artist_key`, `experimentKey`,
+ * `keyword`) and silently deleted them from responses
+ * (tests/key-leakage.test.js).
+ */
+const SECRET_FIELD_RE = /password|secret|token|(?:api|private|secret|encryption|signing|access|client|session)_?key/;
+
+/**
  * Recursively remove potential secrets from objects
  */
 function removeSecrets(obj) {
   if (!obj || typeof obj !== 'object') return;
-  
-  const secretKeys = [
-    'password',
-    'secret',
-    'token',
-    'key',
-    'api_key',
-    'client_secret',
-    'access_token',
-    'refresh_token',
-    'encryption_key',
-    'session_secret',
-  ];
-  
+
   for (const key in obj) {
     const lowerKey = key.toLowerCase();
-    
+
     // Check if key contains secret-related terms
-    if (secretKeys.some(secret => lowerKey.includes(secret))) {
+    if (SECRET_FIELD_RE.test(lowerKey)) {
       // Don't remove if it's a public identifier like 'client_id' in public context
       if (lowerKey === 'client_id' && typeof obj[key] === 'string') {
         // Keep client_id but ensure it's not a secret
@@ -275,7 +272,7 @@ export const validateEnv = (req, res, next) => {
 
 /**
  * Is this Origin allowed to make credentialed state-changing requests?
- * Mirrors the CORS allowlist in server/index.js. Parsed fresh per call
+ * Mirrors the CORS allowlist in server/middleware/cors-policy.js. Parsed fresh per call
  * (same pattern as adminAuth) so env changes apply without restart.
  */
 export function isTrustedOrigin(origin) {

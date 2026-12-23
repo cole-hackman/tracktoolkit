@@ -44,8 +44,12 @@ build/
 security_audit.md
 users.csv
 
-# Local agent/IDE settings
-.claude/
+# Local agent/IDE settings (settings.json holds the shared deny rules)
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
+!.claude/rules/
 
 # Root scratch scripts
 /check.js

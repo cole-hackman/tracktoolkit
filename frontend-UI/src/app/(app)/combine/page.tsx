@@ -28,6 +28,7 @@ import { PlaylistChooser } from "@/components/playlists/PlaylistChooser";
 import { invalidatePlaylistCaches, playlistsQueryOptions } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
 import posthog from "posthog-js";
+import { PlaylistCover } from "@/components/playlists/PlaylistCover";
 
 interface Playlist {
   id: number;
@@ -392,15 +393,7 @@ export default function CombinePlaylistsPage() {
                           key={playlist.id}
                           className="flex min-w-0 items-center gap-2 rounded-lg bg-secondary/20 p-2"
                         >
-                          <img
-                            src={playlist.artwork_url || playlist.coverUrl || "/brand/icon-192.png"}
-                            alt=""
-                            width={28}
-                            height={28}
-                            loading="lazy"
-                            decoding="async"
-                            className="h-7 w-7 shrink-0 rounded object-cover"
-                          />
+                          <PlaylistCover playlist={playlist} size={28} className="h-7 w-7 rounded" />
                           <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                             {playlist.title}
                           </span>
@@ -510,7 +503,7 @@ export default function CombinePlaylistsPage() {
       >
         <BulkReviewDetails
           action="merging and deleting"
-          warning="This cannot be undone. The merge proceeds even if some deletions fail."
+          warning="This cannot be undone. The merge proceeds even if some deletions fail. If any track was not copied, for example a blocked one, no source playlist is deleted."
           exportFilename="playlists-to-delete-after-merge.csv"
           items={selectedPlaylists.map((playlist) => ({
             id: playlist.id,

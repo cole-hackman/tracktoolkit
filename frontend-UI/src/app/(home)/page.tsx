@@ -3,8 +3,13 @@
 import Image from "next/image";
 import { BrandWordmark } from "@/components/brand/Logo";
 import Link from "next/link";
+import { HeroLoop } from "@/components/HeroLoop";
 import { StructuredData } from "@/components/StructuredData";
-import { SupportLink } from "@/components/SupportLink";
+import { LANDING_FAQS } from "@/lib/faq";
+import { NAV_LINKS } from "@/lib/nav";
+import { tracksLabel, usePublicStats, usersLabel } from "@/lib/public-stats";
+import { SiteFooter } from "@/components/public/SiteFooter";
+import { toolPageForHref } from "@/lib/tool-pages";
 import { Button, Card } from "@/components/ui";
 import { FlickeringGrid } from "@/components/ui/FlickeringGrid";
 import { ShimmerButton } from "@/components/ui/ShimmerButton";
@@ -26,36 +31,19 @@ import {
   Settings,
   LogIn,
   ArrowRight,
+  ListOrdered,
+  Search,
+  Repeat,
 } from "lucide-react";
 
-// FAQ data — trimmed teaser for the landing page. The full list (including
-// the rest of the rename questions) lives on /faq, which is also the only
-// page that emits FAQPage JSON-LD for this content.
-const faqs = [
-  {
-    question: "Is Track Toolkit the same as SC Toolkit?",
-    answer:
-      "Yes — same product, same tools, same account and data. We just had to change the name.",
-    linkHref: "/faq/#rebrand",
-    linkLabel: "Read the rebrand FAQ",
-  },
-  {
-    question: "Is Track Toolkit free to use?",
-    answer: "Yes, Track Toolkit is completely free to use. We provide powerful playlist management and social tools at no cost to help you organize your SoundCloud music."
-  },
-  {
-    question: "Do I need a SoundCloud Go+ or Pro subscription?",
-    answer: "No! Track Toolkit works with all SoundCloud accounts, including free ones. You do not need a paid subscription to use any of our features."
-  },
-  {
-    question: "How secure is my SoundCloud account?",
-    answer: "Your account security is our top priority. We use official SoundCloud OAuth authentication, which means we never see or store your password. We only request the minimum permissions needed to manage your playlists, and all tokens are encrypted at rest with AES-256-GCM."
-  },
-  {
-    question: "Can I merge playlists with more than 500 tracks?",
-    answer: "Yes! When merging playlists that exceed 500 tracks, Track Toolkit automatically splits them into multiple playlists (e.g., Part 1/3, Part 2/3, Part 3/3) so you don't lose a single track."
-  }
-];
+// The landing page's FAQ teaser is a few entries of the /faq list
+// (`LANDING_FAQS` in lib/faq.ts), so the two cannot say different things.
+// /faq is the only page that emits FAQPage JSON-LD for this content.
+const faqs = LANDING_FAQS;
+
+// Every tool in the sidebar except the dashboard, so the count in "How it
+// works" follows nav.ts instead of going stale.
+const TOOL_COUNT = NAV_LINKS.filter((link) => link.href !== "/dashboard").length;
 
 // Features data — rendered in the features grid and used for SEO copy
 const features = [
@@ -78,7 +66,7 @@ const features = [
     title: "Playlist Modifier",
     href: "/playlist-modifier",
     badge: undefined,
-    description: "Reorder tracks, remove unwanted songs, and sort by title, artist, date, duration, or BPM."
+    description: "Reorder tracks, remove the ones you don't want, shuffle, and move or copy tracks into another playlist."
   },
   {
     icon: Download,
@@ -89,7 +77,7 @@ const features = [
   },
   {
     icon: Radio,
-    title: "Activity to Playlist",
+    title: "Activity → Playlist",
     href: "/activity-to-playlist",
     badge: undefined,
     description: "Save recently posted tracks from artists you follow before they get buried in your feed."
@@ -110,7 +98,7 @@ const features = [
   },
   {
     icon: HeartPulse,
-    title: "Playlist Health Check",
+    title: "Health Check",
     href: "/playlist-health-check",
     badge: undefined,
     description: "Scan playlists for blocked, deleted, or unstreamable tracks — and remove them in one pass."
@@ -121,6 +109,27 @@ const features = [
     href: "/link-resolver",
     badge: undefined,
     description: "Paste any SoundCloud URL and get instant structured metadata for tracks, playlists, and profiles."
+  },
+  {
+    icon: ListOrdered,
+    title: "Set → Playlist",
+    href: "/set-to-playlist",
+    badge: undefined,
+    description: "Paste a DJ set's tracklist and get it back as one playlist, in set order, with the tracklist in the description."
+  },
+  {
+    icon: Search,
+    title: "Keyword Search",
+    href: "/playlist-keyword-search",
+    badge: undefined,
+    description: "Find a track or artist across all your playlists, then remove every match at once or copy them into another playlist."
+  },
+  {
+    icon: Repeat,
+    title: "Repost Manager",
+    href: "/repost-manager",
+    badge: undefined,
+    description: "Browse your reposted tracks and playlists and remove old reposts in bulk."
   }
 ];
 
@@ -136,17 +145,13 @@ interface Testimonial {
 }
 const testimonials: Testimonial[] = [];
 
-// Path to a real dashboard screenshot (put the file in /public). Null hides
-// the hero product shot until the asset exists. e.g. "/hero-dashboard.png"
-const HERO_SHOT: string | null = null;
-
 // Benefits data
 const benefits = [
   "Merge multiple playlists with automatic duplicate removal",
   "Turn liked tracks or activity feed into organized playlists",
   "Download tracks with available download or purchase links",
   "Manage your following list — find who doesn't follow back",
-  "Bulk operations: unlike tracks, unfollow users, resolve links",
+  "Bulk operations: unlike tracks, unfollow users, remove reposts",
   "Smart playlist health checks for blocked or deleted tracks",
   "Dark and light theme to match your preference",
   "100% free with secure OAuth — your password is never stored"
@@ -165,17 +170,18 @@ const steps = [
     icon: Settings,
     title: "Organize",
     description:
-      "Use 10+ powerful tools to merge, sort, clean, and manage your library",
+      `Pick from ${TOOL_COUNT} tools to merge, sort, clean, and manage your library`,
   },
   {
     step: "3",
     icon: Music,
     title: "Enjoy",
-    description: "Export your organized playlists back to SoundCloud instantly",
+    description: "Changes land in your SoundCloud account right away — no export step",
   },
 ];
 
 export default function Home() {
+  const stats = usePublicStats();
   const scrollToFeatures = () => {
     const el = document.getElementById("features");
     if (!el) return;
@@ -294,44 +300,22 @@ export default function Home() {
               </Button>
             </div>
           </div>
-
-          {/* Product shot — set HERO_SHOT to a real dashboard screenshot to
-              show the app above the fold. Null by default so no broken image
-              ships before the asset exists. */}
-          {HERO_SHOT && (
-            <div className="relative z-10 mx-auto mt-14 max-w-5xl [animation-delay:280ms] animate-fade-in-up">
-              <div className="overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-elevation-2">
-                <div className="flex items-center gap-1.5 border-b border-border/60 bg-surface/80 px-4 py-2.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-destructive/60" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-chart-4/70" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-chart-3/70" />
-                  <span className="ml-3 text-[11px] text-muted-foreground">tracktoolkit.com/dashboard</span>
-                </div>
-                <Image
-                  src={HERO_SHOT}
-                  alt="Track Toolkit dashboard showing playlist tools and library stats"
-                  width={1600}
-                  height={1000}
-                  className="h-auto w-full"
-                  unoptimized
-                />
-              </div>
-            </div>
-          )}
         </section>
 
         {/* Social proof / trust bar */}
         <section className="border-y border-border/60 bg-surface px-4 py-6 sm:px-6">
           <div className="mx-auto max-w-5xl">
-            <p className="mb-6 text-center text-sm font-semibold uppercase tracking-wider text-muted-foreground sm:text-base">
-              Trusted by 3,500+ SoundCloud users
+            <p className="mb-6 flex flex-col items-center gap-1 text-center text-sm font-semibold uppercase tracking-wider text-muted-foreground sm:flex-row sm:justify-center sm:gap-3 sm:text-base">
+              <span>Trusted by {usersLabel(stats.lifetimeUsers)} SoundCloud users</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span>{tracksLabel(stats.tracksProcessed)} tracks processed</span>
             </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 { icon: Lock, label: "Secure OAuth", description: "Official SoundCloud login" },
                 { icon: Shield, label: "No password storage", description: "Tokens encrypted at rest" },
                 { icon: Heart, label: "Loved by curators", description: "Playlists without the chaos" },
-                { icon: Layers, label: "Playlist safe", description: "Originals stay untouched" },
+                { icon: Layers, label: "Playlist safe", description: "New playlist by default" },
               ].map((item, i) => (
                 <div
                   key={i}
@@ -354,6 +338,22 @@ export default function Home() {
           </div>
         </section>
 
+        {/* Product loop: a silent demo of three tools, with placeholder
+            data. See components/HeroLoop.tsx. */}
+        <section aria-label="Product demo" className="px-4 pt-16 sm:px-6 sm:pt-20">
+          <div className="mx-auto max-w-5xl">
+            <div className="overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-elevation-2">
+              <div className="flex items-center gap-1.5 border-b border-border/60 bg-surface/80 px-4 py-2.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-destructive/60" />
+                <span className="h-2.5 w-2.5 rounded-full bg-chart-4/70" />
+                <span className="h-2.5 w-2.5 rounded-full bg-chart-3/70" />
+                <span className="ml-3 text-[11px] text-muted-foreground">tracktoolkit.com · demo with sample data</span>
+              </div>
+              <HeroLoop />
+            </div>
+          </div>
+        </section>
+
         {/* Features grid */}
         <section
           id="features"
@@ -371,8 +371,12 @@ export default function Home() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map((item) => (
-                <Link key={item.href} href={item.href} className="block h-full">
+              {features.map((item) => {
+                // A tool with a public page links there (indexable, and its
+                // Connect button leads into the tool); the rest open the tool.
+                const publicPage = toolPageForHref(item.href);
+                return (
+                <Link key={item.href} href={publicPage?.path ?? item.href} className="block h-full">
                   <Card
                     interactive
                     className="h-full p-5 transition-all hover:border-primary/60"
@@ -394,11 +398,12 @@ export default function Home() {
                       {item.description}
                     </p>
                     <span className="mt-3 inline-block text-[11px] font-medium text-primary-text">
-                      Open →
+                      {publicPage ? "Learn more →" : "Open →"}
                     </span>
                   </Card>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
@@ -565,12 +570,12 @@ export default function Home() {
                     <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                       {faq.answer}
                     </p>
-                    {faq.linkHref && faq.linkLabel && (
+                    {faq.link && (
                       <Link
-                        href={faq.linkHref}
+                        href={faq.link.href}
                         className="mt-2 inline-block text-sm font-medium text-foreground underline underline-offset-2 transition hover:text-primary-text"
                       >
-                        {faq.linkLabel}
+                        {faq.link.label}
                       </Link>
                     )}
                   </div>
@@ -589,59 +594,7 @@ export default function Home() {
         </section>
         </main>
 
-        {/* Footer */}
-        <footer className="border-t border-border/60 bg-background/90 px-4 py-10 sm:px-6">
-          <div className="mx-auto max-w-6xl">
-            <div className="flex flex-col items-center justify-between gap-4 text-xs text-muted-foreground sm:flex-row sm:text-sm">
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-                <Link
-                  href="/about"
-                  className="hover:text-foreground transition-colors"
-                >
-                  About
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/faq"
-                  className="hover:text-foreground transition-colors"
-                >
-                  FAQ
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/terms"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Terms
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/privacy"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Privacy
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <Link
-                  href="/accessibility"
-                  className="hover:text-foreground transition-colors"
-                >
-                  Accessibility
-                </Link>
-                <span className="hidden sm:inline">•</span>
-                <SupportLink className="hover:text-foreground transition-colors underline underline-offset-2">
-                  Contact
-                </SupportLink>
-              </div>
-              <div className="text-center sm:text-right">
-                <p>Track Toolkit is not affiliated with SoundCloud.</p>
-                <p className="mt-1">
-                  © {new Date().getFullYear()} Track Toolkit. All rights reserved.
-                </p>
-              </div>
-            </div>
-          </div>
-        </footer>
+        <SiteFooter />
       </div>
     </>
   );

@@ -4,10 +4,10 @@ import { createPkcePair } from '../lib/pkce.js';
 import { signSession, unsignSession, parseSessionData, createSessionCookieOptions } from '../lib/session.js';
 import { encrypt } from '../lib/crypto.js';
 import { soundcloudClient, signOut, forgetRecentRotation } from '../lib/soundcloud-client.js';
-import { disconnectUser } from '../lib/account-lifecycle.js';
+import { disconnectUser, completeLogin } from '../lib/account-lifecycle.js';
 import prisma from '../lib/prisma.js';
 import logger from '../lib/logger.js';
-import { safeError } from '../lib/safe-error.js';
+import { safeError, storedErrorText, cleanLogMetadata } from '../lib/safe-error.js';
 import { logOperation } from '../lib/analytics.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { heavyOperationRateLimiter } from '../middleware/rateLimiter.js';
@@ -15,16 +15,65 @@ import { invalidateCachedAuth } from '../lib/auth-cache.js';
 import { requestCache } from '../lib/request-cache.js';
 import { dropSnapshots } from '../lib/snapshot-cache.js';
 import { dropInvalidationMarks } from '../lib/social-cache.js';
+import { flagsForUser } from '../lib/flags.js';
+import { cancelEngagementJob } from '../lib/growth-engine.js';
 
 const router = express.Router();
 
-/** Safe path for post-OAuth redirect (same-site frontend only). */
+/**
+ * Safe path for post-OAuth redirect (same-site frontend only). Backslashes are
+ * refused because browsers treat `\` as `/` in a URL, so `/\evil.example`
+ * reads as the protocol-relative `//evil.example` once it reaches a Location.
+ */
 function safePostLoginPath(raw) {
   if (typeof raw !== 'string') return '';
   const p = raw.trim();
-  if (!p.startsWith('/') || p.startsWith('//') || p.includes('..')) return '';
+  if (!p.startsWith('/') || p.startsWith('//') || p.includes('..') || p.includes('\\')) return '';
   if (p.length > 200) return '';
   return p;
+}
+
+function originOf(raw) {
+  try {
+    return new URL(String(raw).trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** APP_URL as a redirect base: no trailing slash, local preview port if unset. */
+function defaultAppOrigin() {
+  return (process.env.APP_URL || 'http://localhost:4173').trim().replace(/\/+$/, '');
+}
+
+/**
+ * The only origins a post-login redirect may target. The `app_url` cookie is
+ * filled from the request's Origin/Referer and read back on the callback, so
+ * without this an attacker could send a victim to /api/auth/login from their
+ * own page and have the OAuth round trip finish on their site (open redirect
+ * from our domain, with `?error=` text or the post-login path appended).
+ *
+ * Returns `new URL(raw).origin` only when it exactly equals APP_URL's origin
+ * or one entry of comma-separated APP_URLS (each trimmed, trailing slash
+ * dropped, compared as a parsed origin, never as a prefix). Anything else —
+ * a foreign origin, a look-alike host, a protocol-relative or unparseable
+ * value, a missing cookie — returns APP_URL. Read every time, not cached, so
+ * the allowlist follows the environment the process is running in.
+ */
+function safeAppOrigin(raw) {
+  const fallback = defaultAppOrigin();
+  if (typeof raw !== 'string' || !raw.trim()) return fallback;
+  const candidate = originOf(raw);
+  if (!candidate || candidate === 'null') return fallback;
+
+  const allowed = new Set(
+    [process.env.APP_URL || '', ...(process.env.APP_URLS || '').split(',')]
+      .map((entry) => entry.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+      .map(originOf)
+      .filter((o) => o && o !== 'null')
+  );
+  return allowed.has(candidate) ? candidate : fallback;
 }
 
 /**
@@ -45,15 +94,11 @@ router.get('/login', async (req, res) => {
     });
 
     // Remember app origin so callback can redirect to the right port (dev 5173 vs preview 4173)
-    // Determine app origin from Origin header, else Referer, else env default
-    let appOrigin = req.get('origin') || '';
-    if (!appOrigin) {
-      const ref = req.get('referer');
-      if (ref) {
-        try { appOrigin = new URL(ref).origin; } catch {}
-      }
-    }
-    if (!appOrigin) appOrigin = process.env.APP_URL || 'http://localhost:4173';
+    // Determine app origin from Origin header, else Referer, else env default.
+    // Both headers are attacker-controlled, so the value only survives if it is
+    // an allowlisted origin (safeAppOrigin); the callback re-checks it, because
+    // the cookie itself can be forged too.
+    const appOrigin = safeAppOrigin(req.get('origin') || req.get('referer') || '');
     res.cookie('app_url', appOrigin, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -97,8 +142,8 @@ router.get('/callback', async (req, res) => {
   try {
     const { code, error } = req.query;
     const codeVerifier = req.cookies.pkce_verifier;
-    const appUrlCookie = req.cookies.app_url;
-    const appUrl = appUrlCookie || process.env.APP_URL;
+    // Never trust the cookie as-is: it is client-held and can be forged.
+    const appUrl = safeAppOrigin(req.cookies.app_url);
     const postLoginPath = req.cookies.post_login_path;
 
     if (error) {
@@ -132,46 +177,13 @@ router.get('/callback', async (req, res) => {
     const encryptedAccessToken = encrypt(tokens.access_token, encryptionKey);
     const encryptedRefreshToken = encrypt(tokens.refresh_token, encryptionKey);
 
-    // Upsert user in database
-    const user = await prisma.user.upsert({
-      where: { soundcloudId: userInfo.id },
-      update: {
-        username: userInfo.username,
-        displayName: userInfo.display_name,
-        avatarUrl: userInfo.avatar_url,
-        // A successful login is what the inactive-account purge measures, and
-        // it un-disconnects an account the user (or SoundCloud) had cut loose:
-        // reconnecting must clear the stamp, or the retention job would delete
-        // a user who just came back.
-        lastLoginAt: new Date(),
-        disconnectedAt: null,
-        updatedAt: new Date()
-      },
-      create: {
-        soundcloudId: userInfo.id,
-        username: userInfo.username,
-        displayName: userInfo.display_name,
-        avatarUrl: userInfo.avatar_url,
-        lastLoginAt: new Date(),
-        disconnectedAt: null
-      }
-    });
-
-    // Store encrypted tokens
-    await prisma.token.upsert({
-      where: { userId: user.id },
-      update: {
-        encrypted: encryptedAccessToken,
-        refresh: encryptedRefreshToken,
-        expiresAt,
-        updatedAt: new Date()
-      },
-      create: {
-        userId: user.id,
-        encrypted: encryptedAccessToken,
-        refresh: encryptedRefreshToken,
-        expiresAt
-      }
+    // Upsert the user and store the encrypted pair, as one transaction (see
+    // account-lifecycle.js): the stamp of a returning user is cleared in the
+    // same commit that gives them a token row.
+    const user = await completeLogin(userInfo, {
+      encrypted: encryptedAccessToken,
+      refresh: encryptedRefreshToken,
+      expiresAt,
     });
 
     // Create session data
@@ -205,15 +217,14 @@ router.get('/callback', async (req, res) => {
     res.clearCookie('app_url');
     res.clearCookie('post_login_path');
 
-    const pathAfterLogin =
-      (typeof postLoginPath === 'string' && postLoginPath.startsWith('/') && !postLoginPath.startsWith('//')
-        ? postLoginPath
-        : '/dashboard');
+    // The cookie is client-held, so it goes through the same check /login
+    // applied when it set it.
+    const pathAfterLogin = safePostLoginPath(postLoginPath) || '/dashboard';
 
     res.redirect(`${appUrl}${pathAfterLogin}`);
   } catch (error) {
     logger.error('Callback error:', safeError(error));
-    const appUrl = req.cookies.app_url || process.env.APP_URL;
+    const appUrl = safeAppOrigin(req.cookies?.app_url);
     res.clearCookie('pkce_verifier');
     res.clearCookie('app_url');
     res.clearCookie('post_login_path');
@@ -269,7 +280,20 @@ router.post('/logout', async (req, res) => {
  */
 router.post('/disconnect', authenticateUser, async (req, res) => {
   try {
-    await disconnectUser(req.user.id, { accessToken: req.accessToken, reason: 'user' });
+    // For the token row this request was authenticated with: a login that
+    // completes while this runs is not what the person asked to disconnect.
+    const disconnected = await disconnectUser(req.user.id, {
+      accessToken: req.accessToken,
+      reason: 'user',
+      onlyIfTokenRowId: req.user.tokens?.[0]?.id,
+    });
+    if (!disconnected) {
+      // Saying "disconnected" here would be untrue: the newer login is intact.
+      return res.status(409).json({
+        code: 'SIGNED_IN_AGAIN',
+        error: 'You signed in again while this was running, so nothing was disconnected. Try again.',
+      });
+    }
     // Same call shape as logout: the cookie is host-only with a default path,
     // so it clears with no options.
     res.clearCookie('session');
@@ -295,6 +319,10 @@ router.delete('/account', authenticateUser, async (req, res) => {
       return res.status(400).json({ error: 'Confirmation required: send { "confirm": "DELETE" }' });
     }
     const { id } = req.user;
+    // Stop a running growth job before anything else: it holds the decrypted
+    // tokens in its closure and would keep following and liking for an account
+    // that no longer exists. tests/routes/growth-job-teardown.test.js.
+    cancelEngagementJob(id);
     // Hand the grant back before the row goes, so deleting an account also
     // drops the authorization on SoundCloud's side rather than leaving a live
     // grant pointing at data we no longer hold. Never throws.
@@ -306,7 +334,8 @@ router.delete('/account', authenticateUser, async (req, res) => {
     // the last refresh's pair for a minute, so without these two a request
     // arriving inside the window would keep working — and writing — against an
     // account whose row no longer exists. tests/routes/account-deletion.test.js
-    // asserts both through this route, not by calling them directly.
+    // asserts both through this route, not by calling them directly. A save
+    // that is in flight finds no row and stores nothing.
     invalidateCachedAuth(id);
     forgetRecentRotation(id);
     requestCache.invalidateUser(id);
@@ -375,6 +404,7 @@ router.get('/export', authenticateUser, heavyOperationRateLimiter, async (req, r
       indexedLikes,
       indexedPlaylistTracks,
       librarySnapshots,
+      experimentExposures,
     ] = await Promise.all([
       prisma.token.findFirst({ where: { userId }, select: { expiresAt: true } }),
       prisma.operationLog.findMany(scope),
@@ -408,6 +438,8 @@ router.get('/export', authenticateUser, heavyOperationRateLimiter, async (req, r
       optional(prisma.indexed_likes),
       optional(prisma.indexed_playlist_tracks),
       optional(prisma.library_snapshots),
+      // Which arm of an experiment this account was assigned to, and when.
+      optional(prisma.experimentExposure),
     ]);
 
     const { id, soundcloudId, username, displayName, avatarUrl, createdAt, lastLoginAt } = req.user;
@@ -415,12 +447,19 @@ router.get('/export', authenticateUser, heavyOperationRateLimiter, async (req, r
     const payload = {
       // 2: added chatConversations (with their messages), indexedLikes,
       // indexedPlaylistTracks and librarySnapshots.
-      schemaVersion: 2,
+      // 3: added experimentExposures.
+      schemaVersion: 3,
       generatedAt: new Date().toISOString(),
       user: { id, soundcloudId, username, displayName, avatarUrl, createdAt, lastLoginAt },
       // Expiry only — see the invariant above.
       token: token ? { expiresAt: token.expiresAt } : null,
-      operationLogs,
+      // errorMessage and a gate's metadata.reason pass through storedErrorText,
+      // which rows written before it did not; it is idempotent.
+      operationLogs: operationLogs.map((log) => ({
+        ...log,
+        errorMessage: storedErrorText(log.errorMessage),
+        metadata: cleanLogMetadata(log.metadata),
+      })),
       growthActions,
       feedback,
       rebrandVotes,
@@ -432,6 +471,7 @@ router.get('/export', authenticateUser, heavyOperationRateLimiter, async (req, r
       indexedLikes,
       indexedPlaylistTracks,
       librarySnapshots,
+      experimentExposures,
     };
 
     const day = new Date().toISOString().slice(0, 10);
@@ -482,7 +522,12 @@ router.get('/me', async (req, res) => {
     // same helper backs requireCanDownload, so page and server agree.
     const { isAdmin, canDownload } = accessFor(sessionData.soundcloudId);
 
-    res.json({ ...sessionData, isAdmin, canDownload });
+    // Rollout flags this account has, and experiments whose exposure route is
+    // worth calling (lib/flags.js). A pure decision: no read, no write. Both
+    // lists are empty while every flag is at 0%, so the page asks nothing more.
+    const { flags, experiments } = flagsForUser(user);
+
+    res.json({ ...sessionData, isAdmin, canDownload, flags, experiments });
   } catch (error) {
     logger.error('Me error:', safeError(error));
     res.status(500).json({ error: 'Failed to get user info' });

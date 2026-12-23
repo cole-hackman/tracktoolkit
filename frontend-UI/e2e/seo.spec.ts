@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { fingerprintHtml } from "../scripts/page-fingerprint.cjs";
+import { PUBLIC_PAGES as REGISTRY } from "../src/lib/public-pages";
 
 /**
  * Search-facing invariants of the static export, read from the raw HTML a
@@ -16,7 +18,33 @@ test.beforeEach(async ({}, testInfo) => {
 });
 
 const ORIGIN = "https://tracktoolkit.com";
-const PUBLIC_PAGES = ["/", "/about/", "/faq/", "/privacy/", "/terms/", "/accessibility/"];
+// Written out by hand, not read from lib/public-pages.ts, so a page dropped
+// from that registry (and so from the sitemap) fails here.
+const TOOL_PAGES = [
+  "/tools/combine-playlists/",
+  "/tools/likes-to-playlist/",
+  "/tools/like-manager/",
+  "/tools/following-manager/",
+  "/tools/set-to-playlist/",
+];
+const GUIDE_PAGES = [
+  "/guides/soundcloud-500-track-playlist-limit/",
+  "/guides/remove-unavailable-tracks-from-soundcloud-playlists/",
+  "/guides/1001tracklists-to-soundcloud-playlist/",
+  "/guides/export-soundcloud-likes/",
+];
+const PUBLIC_PAGES = [
+  "/",
+  "/about/",
+  "/faq/",
+  "/tools/",
+  ...TOOL_PAGES,
+  "/guides/",
+  ...GUIDE_PAGES,
+  "/privacy/",
+  "/terms/",
+  "/accessibility/",
+];
 
 function metaContent(html: string, attr: "name" | "property", key: string): string[] {
   const re = new RegExp(`<meta[^>]*${attr}="${key}"[^>]*content="([^"]*)"`, "g");
@@ -84,4 +112,54 @@ test("every sitemap URL is a public page this suite checks", async ({ request })
   const xml = await (await request.get("/sitemap.xml")).text();
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   expect(locs).toEqual(PUBLIC_PAGES.map((p) => `${ORIGIN}${p}`));
+});
+
+test("each sitemap lastmod is the registry's date", async ({ request }) => {
+  const xml = await (await request.get("/sitemap.xml")).text();
+  const entries = [...xml.matchAll(/<loc>([^<]+)<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/g)].map(
+    (m) => [m[1], m[2]],
+  );
+  expect(entries).toEqual(REGISTRY.map((page) => [`${ORIGIN}${page.path}`, page.lastmod]));
+});
+
+// sitemap.xml is generated from lib/public-pages.ts, whose dates are kept by
+// hand. A page whose text changed without its entry changing fails here, so
+// a stale lastmod cannot ship. The fix is in the failure message.
+for (const { path, lastmod, fingerprint } of REGISTRY) {
+  test(`${path} changed only with its lastmod`, async ({ request }) => {
+    const current = fingerprintHtml(await (await request.get(path)).text());
+    expect(
+      current,
+      `The text of ${path} changed. In src/lib/public-pages.ts set its lastmod (now ${lastmod}) ` +
+        `to the day this ships and its fingerprint to "${current}".`,
+    ).toBe(fingerprint);
+  });
+}
+
+function jsonLd(html: string): Array<Record<string, unknown>> {
+  return [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((m) =>
+    JSON.parse(m[1]),
+  );
+}
+
+for (const path of [...TOOL_PAGES, ...GUIDE_PAGES]) {
+  test(`${path} has a BreadcrumbList that ends at itself`, async ({ request }) => {
+    const html = await (await request.get(path)).text();
+    const lists = jsonLd(html).filter((data) => data["@type"] === "BreadcrumbList");
+    expect(lists).toHaveLength(1);
+    const items = lists[0].itemListElement as Array<{ position: number; name: string; item: string }>;
+    const section = path.startsWith("/tools/") ? "/tools/" : "/guides/";
+    expect(items.map((i) => i.item)).toEqual([`${ORIGIN}/`, `${ORIGIN}${section}`, `${ORIGIN}${path}`]);
+    expect(items.map((i) => i.position)).toEqual([1, 2, 3]);
+    // No FAQPage outside /faq/, and no ratings anywhere.
+    expect(html).not.toContain('"FAQPage"');
+    expect(html).not.toContain("aggregateRating");
+  });
+}
+
+test("/faq/ keeps its FAQPage and the free SoftwareApplication", async ({ request }) => {
+  const data = jsonLd(await (await request.get("/faq/")).text());
+  expect(data.some((d) => d["@type"] === "FAQPage")).toBe(true);
+  const app = data.find((d) => d["@type"] === "SoftwareApplication");
+  expect(app?.offers).toEqual({ "@type": "Offer", price: "0", priceCurrency: "USD" });
 });

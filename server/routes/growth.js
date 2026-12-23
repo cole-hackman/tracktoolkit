@@ -17,6 +17,7 @@ import {
   validateGrowthCheckFollowbacks,
   validateGrowthEngageBatch,
   validateReverseGrowthActions,
+  GROWTH_REVERSE_MAX,
 } from '../middleware/validation.js';
 import {
   GrowthEngine,
@@ -88,7 +89,7 @@ router.post('/growth/discover', authenticateUser, heavyOperationRateLimiter, val
  */
 router.get('/growth/limits', authenticateUser, async (req, res) => {
   try {
-    const budget = await getGrowthBudget(prisma, req.user.id);
+    const budget = await getGrowthBudget(prisma, req.user.id, req.user.soundcloudId);
     res.json(budget);
   } catch (error) {
     logger.error('Get growth limits error:', safeError(error));
@@ -105,7 +106,7 @@ router.post('/growth/engage', authenticateUser, heavyOperationRateLimiter, valid
   try {
     const { targets, likeTracks, sessionLabel, inspirationIds, inspirationNames } = req.body;
 
-    const budget = await getGrowthBudget(prisma, req.user.id);
+    const budget = await getGrowthBudget(prisma, req.user.id, req.user.soundcloudId);
     if (budget.remaining <= 0) {
       return res.status(429).json({
         error: `Daily follow limit reached (${budget.dailyCap} per 24h). Try again later.`,
@@ -129,6 +130,8 @@ router.post('/growth/engage', authenticateUser, heavyOperationRateLimiter, valid
     const job = startEngagementJob(growthEngine, {
       prisma,
       userId: req.user.id,
+      // Keys the follow ledger, which outlives the User row (see getGrowthBudget).
+      soundcloudId: req.user.soundcloudId,
       accessToken: req.accessToken,
       refreshToken: req.refreshToken,
       targets,
@@ -415,7 +418,7 @@ router.post('/growth/check-followbacks', authenticateUser, heavyOperationRateLim
  * POST /api/growth/reverse
  * Unfollow and/or unlike targeted growth actions
  */
-router.post('/growth/reverse', authenticateUser, validateReverseGrowthActions, async (req, res) => {
+router.post('/growth/reverse', authenticateUser, heavyOperationRateLimiter, validateReverseGrowthActions, async (req, res) => {
   try {
     const { actionIds, filter } = req.body;
     let targets = [];
@@ -442,7 +445,13 @@ router.post('/growth/reverse', authenticateUser, validateReverseGrowthActions, a
 
       targets = await prisma.growthAction.findMany({
         where: whereClause,
+        take: GROWTH_REVERSE_MAX + 1,
       });
+      if (targets.length > GROWTH_REVERSE_MAX) {
+        return res.status(400).json({
+          error: `This filter matches more than ${GROWTH_REVERSE_MAX} actions. Narrow it or send actionIds.`,
+        });
+      }
     }
 
     logger.info(`[reverse] Initiating reversal of ${targets.length} growth actions`);

@@ -457,6 +457,8 @@ export async function invalidatePlaylistCaches(queryClient: QueryClient, playlis
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.playlists() }),
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary() }),
+    // Cover tiles come from a playlist's first tracks (lib/playlist-covers.ts).
+    queryClient.invalidateQueries({ queryKey: ["playlist-cover"] }),
     playlistId
       ? queryClient.invalidateQueries({ queryKey: queryKeys.playlistDetail(playlistId) })
       : queryClient.invalidateQueries({ queryKey: ["playlist-detail"] }),

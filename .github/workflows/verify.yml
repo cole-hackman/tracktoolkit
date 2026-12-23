@@ -1,7 +1,7 @@
 name: Verify
 
 # Runs on every pull request, before the merge that deploys. One command,
-# `npm run verify`: server tests, the runtime-error lint for server/
+# `bash scripts/check.sh` (the steps of `npm run verify`): server tests, the runtime-error lint for server/
 # (no-undef and friends), tsc + next lint for the frontend, and the colour
 # contrast gate. The build and the Playwright suite are not here; they stay in
 # `npm run verify:full` and the deploy workflow's build.
@@ -42,4 +42,4 @@ jobs:
         run: npm ci
 
       - name: Verify
-        run: npm run verify
+        run: bash scripts/check.sh

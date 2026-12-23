@@ -15,7 +15,7 @@ const candidates = [
   process.env.BRAND_DEPS,
   path.resolve(__dirname, 'node_modules', '..'),           // docs/brand/tools/node_modules (gitignored)
   path.resolve(__dirname, '..', '..', '..', 'frontend-UI'), // this worktree's frontend-UI
-  '/Users/coleh/Developer/soundcloud-toolkit/frontend-UI',  // main checkout (sharp only)
+  '/Users/coleh/Developer/TrackToolkit/frontend-UI',  // main checkout (sharp only)
 ].filter(Boolean);
 
 function load(name) {

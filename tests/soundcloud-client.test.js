@@ -1,16 +1,18 @@
 import { jest } from '@jest/globals';
 import { Response } from 'node-fetch';
+import { tokenRows } from './helpers/token-rows.js';
 
 // A refresh persists, so the paths that refresh need a database. Mocked rather
 // than stubbed out, because `_refreshAndPersistNow` now REFUSES to exchange
 // without a user context — there would be nowhere to put the rotated pair —
 // and the tests below that refresh therefore run inside a context, exactly as
 // `authenticateUser` (and, since C1-b, the growth scheduler) opens one.
+process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
+// Every write that lands on the token row, as `{ where: { userId }, data }`.
 const tokenUpdate = jest.fn().mockResolvedValue({});
-const tokenFindUnique = jest.fn().mockResolvedValue(null);
-jest.unstable_mockModule('../server/lib/prisma.js', () => ({
-  default: { token: { update: tokenUpdate, findUnique: tokenFindUnique } },
-}));
+const { encrypt } = await import('../server/lib/crypto.js');
+const rows = tokenRows({ encrypt, key: process.env.ENCRYPTION_KEY, onWrite: (args) => tokenUpdate(args) });
+jest.unstable_mockModule('../server/lib/prisma.js', () => ({ default: { token: rows.token } }));
 
 // We will import the client file and monkey patch fetch
 const { soundcloudClient, clearRecentRotations } =
@@ -28,6 +30,9 @@ describe('soundcloud client behaviors', () => {
     global.fetch = jest.fn();
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     tokenUpdate.mockClear();
+    // The stored row holds the refresh token these tests present.
+    rows.clear();
+    rows.hold('user-1', 'r1');
     // Module state: a rotation remembered by one test would otherwise answer
     // the next test's refresh without a fetch.
     clearRecentRotations();
@@ -173,6 +178,72 @@ describe('soundcloud client behaviors', () => {
       const [url] = fetch.mock.calls[0];
       expect(url).toBe('https://api.soundcloud.com/playlists/1?show_tracks=true');
       expect(url).not.toContain('access=');
+    });
+  });
+
+  describe('user/track write helpers refuse anything but a positive safe integer', () => {
+    const ok = () => Promise.resolve(new Response('{}', { status: 200 }));
+    const calls = {
+      unfollowUser: [(id) => soundcloudClient.unfollowUser('a', 'r', id), '/me/followings/', /user id/i],
+      followUser: [(id) => soundcloudClient.followUser(id, 'a', 'r'), '/me/followings/', /user id/i],
+      unlikeTrack: [(id) => soundcloudClient.unlikeTrack('a', 'r', id), '/likes/tracks/', /track id/i],
+      likeTrack: [(id) => soundcloudClient.likeTrack(id, 'a', 'r'), '/likes/tracks/', /track id/i],
+    };
+
+    describe.each(Object.keys(calls))('%s', (name) => {
+      const [call, prefix, message] = calls[name];
+      test.each([
+        ['a traversal string', '5/../../playlists/777'],
+        ['a nested array', [5, 6]],
+        ['zero', 0],
+        ['undefined', undefined],
+      ])('%s throws without fetching', async (_label, bad) => {
+        await expect(call(bad)).rejects.toThrow(message);
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      test('a numeric string is sent as its number', async () => {
+        fetch.mockReturnValueOnce(ok());
+        await call('5');
+        expect(fetch.mock.calls[0][0]).toBe(`https://api.soundcloud.com${prefix}5`);
+      });
+    });
+  });
+
+  // Defence in depth behind the validators: a playlist id is interpolated
+  // into the path, so anything that is not a positive safe integer must never
+  // become part of a URL — least of all a DELETE.
+  describe('playlist-path helpers refuse anything but a positive safe integer', () => {
+    const ok = () => Promise.resolve(new Response(JSON.stringify({ id: 2, tracks: [] }), { status: 200 }));
+    const calls = {
+      getPlaylistWithTracks: (id) => soundcloudClient.getPlaylistWithTracks('a', 'r', id),
+      addTracksToPlaylist: (id) => soundcloudClient.addTracksToPlaylist('a', 'r', id, [5]),
+      deletePlaylist: (id) => soundcloudClient.deletePlaylist('a', 'r', id),
+    };
+
+    describe.each(Object.keys(calls))('%s', (name) => {
+      test.each([
+        ['a traversal string', '2/../../me/followings/777?'],
+        ['a query-smuggling string', '2?secret_token=x'],
+        ['zero', 0],
+        ['a negative id', -2],
+        ['a decimal', 2.5],
+        ['an unsafe integer', 2 ** 53 + 2],
+        ['undefined', undefined],
+        ['null', null],
+        ['an empty string', ''],
+        ['an object', { id: 2 }],
+      ])('%s throws without fetching', async (_label, bad) => {
+        await expect(calls[name](bad)).rejects.toThrow(/playlist id/i);
+        expect(fetch).not.toHaveBeenCalled();
+      });
+
+      test('a numeric string is sent as its number', async () => {
+        fetch.mockReturnValueOnce(ok());
+        await calls[name]('2');
+        const [url] = fetch.mock.calls[0];
+        expect(url).toMatch(/^https:\/\/api\.soundcloud\.com\/playlists\/2(\?|$)/);
+      });
     });
   });
 
@@ -370,6 +441,8 @@ describe('paginate crawl bounds', () => {
   });
 
   test('a persistently 401ing endpoint gives up instead of refreshing forever', async () => {
+    rows.clear();
+    rows.hold('user-1', 'rt');
     global.fetch = jest.fn(async (url) => {
       if (String(url).includes('oauth/token')) {
         return new Response(

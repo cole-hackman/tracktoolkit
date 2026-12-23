@@ -1,5 +1,6 @@
 import prisma from './prisma.js';
 import logger from './logger.js';
+import { storedErrorText } from './safe-error.js';
 
 /**
  * Returns a function that, when called, returns the elapsed time in milliseconds.
@@ -171,13 +172,9 @@ export async function logOperation({
       metadata = { ...(metadata || {}), invalidStatus: String(status) };
     }
 
-    // Sanitize errorMessage if present (strip secrets/tokens)
-    let sanitizedErrorMsg = errorMessage;
-    if (sanitizedErrorMsg && typeof sanitizedErrorMsg === 'string') {
-      sanitizedErrorMsg = sanitizedErrorMsg
-        .replace(/(?:token|secret|key|password)=[^&\s]+/gi, '[REDACTED]')
-        .slice(0, 500); // cap length
-    }
+    // People read this column back (account export, admin console), so it is
+    // stored cleaned: see storedErrorText.
+    const sanitizedErrorMsg = storedErrorText(errorMessage);
 
     // Merge trackIds, playlistIds, targetUserIds into metadata JSON
     const mergedMetadata = {

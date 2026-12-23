@@ -185,3 +185,15 @@ export const trackStreamLimiter = createUserLimiter({
   max: 600,
   message: 'Too many previews in the last hour, please try again later.',
 });
+
+/**
+ * Playlist cover tiles — per user. One call reads the first tracks of up to
+ * 20 artwork-less playlists, and a page asks only for the rows on screen, so
+ * a long library is a handful of calls. Results are cached, which keeps a
+ * normal session far below this. Mount after authenticateUser.
+ */
+export const playlistCoversLimiter = createUserLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 120,
+  message: 'Too many cover requests in the last hour, please try again later.',
+});

@@ -1,27 +1,44 @@
 /**
- * Genre focus options for growth discovery.
+ * Genre focus options for growth discovery: the families of the genre
+ * taxonomy (server/lib/genre-taxonomy.json), one option per family.
  *
  * KEEP IN SYNC with frontend-UI/src/lib/genres.ts (slug + label per entry);
- * tests/genre-list-parity.test.js fails if the two lists drift. Aliases are
- * server-only: they widen what counts as a match, never what the UI offers.
+ * tests/genre-list-parity.test.js fails if the two lists drift, and
+ * tests/genre-canon.test.js fails if a slug here is not a family. What counts
+ * as a match is decided by the taxonomy's aliases (genre-canon.js), never by
+ * this list.
  */
+import { genreFamilies } from './genre-canon.js';
 
 export const GENRE_FOCUS_OPTIONS = [
-  { slug: 'house', label: 'House', aliases: ['deephouse', 'techhouse', 'housemusic'] },
-  { slug: 'techno', label: 'Techno', aliases: [] },
-  { slug: 'ambient', label: 'Ambient', aliases: [] },
-  { slug: 'hip-hop', label: 'Hip-hop', aliases: ['hiphop', 'hip hop', 'rap'] },
-  { slug: 'drum-and-bass', label: 'Drum & bass', aliases: ['dnb', 'd&b', 'drum & bass', 'drum n bass', 'drumandbass', 'drumnbass', 'junglist', 'jungle-dnb'] },
-  { slug: 'dubstep', label: 'Dubstep', aliases: ['brostep'] },
-  { slug: 'trance', label: 'Trance', aliases: ['psytrance'] },
-  { slug: 'jazz', label: 'Jazz', aliases: [] },
-  { slug: 'classical', label: 'Classical', aliases: ['neoclassical'] },
-  { slug: 'electronic', label: 'Electronic', aliases: ['electronica', 'edm', 'indietronica'] },
-  { slug: 'indie', label: 'Indie', aliases: ['indietronica'] },
-  { slug: 'pop', label: 'Pop', aliases: ['kpop', 'synthpop', 'hyperpop'] },
-  { slug: 'r-b-soul', label: 'R&B / Soul', aliases: ['r&b', 'rnb', 'r n b', 'rhythm and blues', 'soul'] },
-  { slug: 'metal', label: 'Metal', aliases: ['metalcore'] },
-  { slug: 'folk', label: 'Folk', aliases: [] },
+  { slug: 'house', label: 'House' },
+  { slug: 'techno', label: 'Techno' },
+  { slug: 'ambient', label: 'Ambient' },
+  { slug: 'hip-hop', label: 'Hip-hop' },
+  { slug: 'drum-and-bass', label: 'Drum & bass' },
+  { slug: 'dubstep', label: 'Dubstep' },
+  { slug: 'trance', label: 'Trance' },
+  { slug: 'jazz', label: 'Jazz' },
+  { slug: 'classical', label: 'Classical' },
+  { slug: 'electronic', label: 'Electronic' },
+  { slug: 'indie', label: 'Indie' },
+  { slug: 'pop', label: 'Pop' },
+  { slug: 'r-b-soul', label: 'R&B / Soul' },
+  { slug: 'metal', label: 'Metal' },
+  { slug: 'folk', label: 'Folk' },
+  { slug: 'uk-garage', label: 'UK garage' },
+  { slug: 'hard-dance', label: 'Hard dance' },
+  { slug: 'breaks', label: 'Breaks' },
+  { slug: 'rock', label: 'Rock' },
+  { slug: 'country', label: 'Country' },
+  { slug: 'reggae', label: 'Reggae' },
+  { slug: 'latin', label: 'Latin' },
+  { slug: 'afro', label: 'Afro' },
+  { slug: 'disco-funk', label: 'Disco / Funk' },
+  { slug: 'world', label: 'World' },
+  { slug: 'soundtrack', label: 'Soundtrack' },
+  { slug: 'religious', label: 'Religious' },
+  { slug: 'spoken-word', label: 'Spoken word' },
 ];
 
 export const GENRE_FOCUS_SLUGS = GENRE_FOCUS_OPTIONS.map((o) => o.slug);
@@ -44,28 +61,16 @@ export function getGenreFocusOption(slug) {
   return GENRE_FOCUS_OPTIONS.find((o) => o.slug === slug) || null;
 }
 
-function containsWholeWords(token, needle) {
-  if (!token || !needle) return false;
-  return `-${token}-`.includes(`-${needle}-`);
-}
-
 /**
- * The first token in the set that carries the slug or one of its aliases as a
- * whole-word (dash-delimited) sequence, or null. "deep-house" matches "house";
- * "housewife" does not.
+ * The first token in the set that mentions the focus family, or null. A token
+ * mentions a family when it carries one of the family's labels or aliases as
+ * whole words: "deep-house" and "Dance - House" match "house"; "housewife"
+ * and "witch house" do not. See genreFamilies in genre-canon.js.
  */
 export function findGenreFocusMatch(genreSet, slug) {
-  const option = getGenreFocusOption(slug);
-  if (!option || !genreSet) return null;
-  const needles = [option.slug, ...option.aliases]
-    .map(normalizeGenreToken)
-    .filter(Boolean);
+  if (!getGenreFocusOption(slug) || !genreSet) return null;
   for (const raw of genreSet) {
-    const token = normalizeGenreToken(raw);
-    if (!token) continue;
-    for (const needle of needles) {
-      if (containsWholeWords(token, needle)) return raw;
-    }
+    if (genreFamilies(raw).has(slug)) return raw;
   }
   return null;
 }

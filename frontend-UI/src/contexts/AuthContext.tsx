@@ -13,12 +13,28 @@ interface User {
   canDownload?: boolean;
   /** On the ADMIN_IDS list — unlocks the /admin console link and page. */
   isAdmin?: boolean;
+  /** Rollout flags that are on for this account (`server/lib/flags.js`). */
+  flags?: string[];
+  /**
+   * Experiments this account could be in. The page asks for its arm only for
+   * a key listed here (`lib/experiments.ts`); empty while every flag is off.
+   */
+  experiments?: string[];
 }
+
+/** A list of strings from the server, or an empty one for anything else. */
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 interface AuthContextType {
   isAuthenticated: boolean;
   user: User | null;
-  login: () => void;
+  /**
+   * Start SoundCloud sign-in. `redirectPath` is where to land afterwards
+   * (the server re-checks it with `safePostLoginPath`); without one the
+   * callback lands on the dashboard.
+   */
+  login: (redirectPath?: string) => void;
   logout: () => void;
   loading: boolean;
   apiUnreachable: boolean;
@@ -76,6 +92,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           soundcloudId: userData.soundcloudId,
           canDownload: !!userData.canDownload,
           isAdmin: !!userData.isAdmin,
+          flags: stringList(userData.flags),
+          experiments: stringList(userData.experiments),
         };
         setUser(nextUser);
         setIsAuthenticated(true);
@@ -121,9 +139,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const login = () => {
+  const login = (redirectPath?: string) => {
     // Redirect to server login endpoint
-    window.location.href = `${API_BASE}/api/auth/login`;
+    const query = redirectPath ? `?redirect_path=${encodeURIComponent(redirectPath)}` : "";
+    window.location.href = `${API_BASE}/api/auth/login${query}`;
   };
 
   const logout = async () => {
