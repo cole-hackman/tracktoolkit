@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import { encrypt, decrypt } from './crypto.js';
 import logger from './logger.js';
 import prisma from './prisma.js';
-import { getTokenContext, countScCall } from './token-context.js';
+import { getTokenContext, countScCall, recordScCall, countScRetry } from './token-context.js';
 import { runInTokenLane, clearTokenLanes } from './token-lane.js';
 import { invalidateCachedAuth } from './auth-cache.js';
 import { sleep } from './pacing.js';
@@ -78,9 +78,23 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = SC_FETCH_T
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   countScCall();
+  // Measurement for the job-platform baseline (sc-call-summary.js): status,
+  // latency and SoundCloud's rate-limit headers, as numbers only. recordScCall
+  // cannot throw and reads nothing from the request or the body.
+  const startedAt = Date.now();
+  const method = options.method;
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    recordScCall({ url, method, status: response.status, durationMs: Date.now() - startedAt, headers: response.headers });
+    return response;
   } catch (error) {
+    recordScCall({
+      url,
+      method,
+      status: 0,
+      durationMs: Date.now() - startedAt,
+      timedOut: Boolean(controller.signal.aborted && error?.name === 'AbortError'),
+    });
     // Our own deadline fired. Re-throw with the same name and message (callers
     // match on both) plus a shape routes can recognise without string-matching.
     // A fresh Error, because DOMException's `code` is a read-only getter.
@@ -119,6 +133,7 @@ async function fetchWithGatewayRetry(url, options = {}, { deadlineAt = null } = 
   // Drain the discarded response so its socket is released.
   try { await response.body?.cancel?.(); } catch { /* best effort */ }
   await new Promise((resolve) => setTimeout(resolve, delay));
+  countScRetry('gateway');
   return fetchWithTimeout(url, options);
 }
 
@@ -1047,6 +1062,7 @@ class SoundCloudClient {
       
       await new Promise(resolve => setTimeout(resolve, delay));
       throwIfAborted();
+      countScRetry('429');
       return this.scRequest(endpoint, accessToken, refreshToken, {
         ...fetchOptions,
         max429Retries,
@@ -1229,6 +1245,7 @@ class SoundCloudClient {
         }
         await new Promise(resolve => setTimeout(resolve, delay));
         retries429++;
+        countScRetry('429');
         continue; // retry loop with same nextUrl
       }
 
