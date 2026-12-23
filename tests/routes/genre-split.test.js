@@ -61,7 +61,7 @@ const { default: apiRoutes } = await import('../../server/routes/api.js');
 const { genreClassifyLimiter, genreSplitLimiter } = await import('../../server/middleware/rateLimiter.js');
 
 const app = express();
-app.use(express.json({ limit: '2mb' })); // prod's only body parser
+app.use(express.json()); // prod's only body parser, with its default 100 kB limit
 app.use(express.urlencoded({ extended: false })); // NOT in prod — here only to prove a form post still fails
 app.use('/api', apiRoutes);
 
