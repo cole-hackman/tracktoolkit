@@ -192,3 +192,40 @@ test("rows inside the picker's scroller are asked for in batches, not one reques
   expect(asked.length).toBeLessThanOrEqual(12);
   expect(Math.max(...asked)).toBeLessThanOrEqual(20);
 });
+
+test("while covers are on their way the tile is plain grey, not the owner's avatar", async ({ page }) => {
+  await mockApi(page);
+  await servePlaylists(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === "/api/playlists/covers",
+    async (route) => {
+      await held;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ covers: { 2: [art("a"), art("b"), art("c"), art("d")], 3: [art("e")], 4: [] }, failed: [], rateLimited: false }),
+      });
+    },
+  );
+  await page.goto("/combine/");
+
+  for (const title of ["Four Tracks", "Two Tracks", "Empty One"]) {
+    await expect(cover(page, title)).toHaveAttribute("data-cover", "loading");
+    await expect(cover(page, title).locator("img")).toHaveCount(0);
+  }
+  // Same box, so nothing moves when the cover arrives.
+  const box = await cover(page, "Four Tracks").boundingBox();
+  expect(Math.round(box!.width)).toBe(48);
+  expect(Math.round(box!.height)).toBe(48);
+  // A playlist with its own artwork never waits.
+  await expect(cover(page, "Has Own Art")).toHaveAttribute("data-cover", "own");
+
+  release();
+  await expect(cover(page, "Four Tracks")).toHaveAttribute("data-cover", "grid");
+  await expect(cover(page, "Two Tracks")).toHaveAttribute("data-cover", "single");
+  // The avatar is only for a playlist with nothing to show.
+  await expect(cover(page, "Empty One")).toHaveAttribute("data-cover", "placeholder");
+  await expect(cover(page, "Empty One").locator("img")).toHaveAttribute("src", AVATAR);
+});
