@@ -1,6 +1,7 @@
 import logger from './logger.js';
 import { sleep } from './pacing.js';
 import { findGenreFocusMatch } from './genres.js';
+import { parseTagList } from './genre-split.js';
 
 const DISCOVERY_TRACK_CONCURRENCY = 5;
 // Per seed and per direction (followers/followings), sample only the most
@@ -785,10 +786,8 @@ function extractGenres(track) {
     if (g) genres.add(g);
   }
   if (track?.tag_list && typeof track.tag_list === 'string') {
-    // tag_list is space-separated with quoted multi-word tags
-    const matches = track.tag_list.match(/"[^"]+"|\S+/g) || [];
-    for (const m of matches.slice(0, 8)) {
-      const tag = m.replace(/"/g, '').trim().toLowerCase();
+    for (const raw of parseTagList(track.tag_list).slice(0, 8)) {
+      const tag = raw.toLowerCase();
       if (tag.length > 1) genres.add(tag);
     }
   }

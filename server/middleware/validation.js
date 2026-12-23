@@ -1384,3 +1384,99 @@ export const validateTrackStream = [
     .toInt(),
   handleValidationErrors
 ];
+
+/**
+ * Split by genre. Both bodies are checked whole in one `.custom()`: they are
+ * arrays of objects (up to 2,000 tracks, or groups holding up to 5,000 ids),
+ * and express-validator's per-field chains run element by element, which is
+ * both slow at that size and the reason an array passes a string check.
+ */
+export const GENRE_CLASSIFY_MAX_TRACKS = 2000;
+export const GENRE_CLASSIFY_MAX_GENRE = 300;
+export const GENRE_CLASSIFY_MAX_TAGS = 5000;
+export const GENRE_SPLIT_MAX_GROUPS = 10;
+export const GENRE_SPLIT_MAX_TRACKS = 5000;
+export const GENRE_SPLIT_TITLE_MAX = 100;
+export const GENRE_SPLIT_SOURCES = ['likes', 'playlist'];
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function optionalText(value, max, name) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') throw new Error(`Each track ${name} must be a string or null`);
+  if (value.length > max) throw new Error(`Each track ${name} must be at most ${max} characters`);
+  return value;
+}
+
+/** POST /api/genres/classify — `{ tracks: [{ id, genre, tag_list }] }`. */
+export const validateGenreClassify = [
+  body('tracks')
+    .custom((value) => {
+      if (!Array.isArray(value) || value.length < 1 || value.length > GENRE_CLASSIFY_MAX_TRACKS) {
+        throw new Error(`tracks must be an array with 1-${GENRE_CLASSIFY_MAX_TRACKS} items`);
+      }
+      for (const track of value) {
+        if (!isPlainObject(track)) throw new Error('Each track must be an object');
+        if (wholeIdValue(track.id) === null) throw new Error('Each track id must be a positive integer');
+        optionalText(track.genre, GENRE_CLASSIFY_MAX_GENRE, 'genre');
+        optionalText(track.tag_list, GENRE_CLASSIFY_MAX_TAGS, 'tag_list');
+      }
+      return true;
+    })
+    .bail()
+    .customSanitizer((value) => value.map((track) => ({
+      id: wholeIdValue(track.id),
+      genre: track.genre ?? null,
+      tag_list: track.tag_list ?? null,
+    }))),
+  handleValidationErrors
+];
+
+/**
+ * POST /api/playlists/split — `{ groups: [{ title, trackIds }], source?, run? }`.
+ * Titles are plain text for SoundCloud (stripControlChars, never `.escape()`);
+ * ids become numbers and a repeat inside one group is dropped.
+ */
+export const validateGenreSplit = [
+  body('groups')
+    .custom((value) => {
+      if (!Array.isArray(value) || value.length < 1 || value.length > GENRE_SPLIT_MAX_GROUPS) {
+        throw new Error(`groups must be an array with 1-${GENRE_SPLIT_MAX_GROUPS} items`);
+      }
+      let total = 0;
+      for (const group of value) {
+        if (!isPlainObject(group)) throw new Error('Each group must be an object');
+        if (typeof group.title !== 'string') throw new Error('Each group title must be a string');
+        const title = stripControlChars(group.title).trim();
+        if (title.length < 1 || title.length > GENRE_SPLIT_TITLE_MAX) {
+          throw new Error(`Each group title must be 1-${GENRE_SPLIT_TITLE_MAX} characters`);
+        }
+        if (!Array.isArray(group.trackIds) || group.trackIds.length < 1) {
+          throw new Error('Each group needs at least one track id');
+        }
+        total += group.trackIds.length;
+        if (total > GENRE_SPLIT_MAX_TRACKS) {
+          throw new Error(`At most ${GENRE_SPLIT_MAX_TRACKS} track ids per request`);
+        }
+        for (const id of group.trackIds) {
+          if (wholeIdValue(id) === null) throw new Error('Each trackId must be a positive integer');
+        }
+      }
+      return true;
+    })
+    .bail()
+    .customSanitizer((value) => value.map((group) => ({
+      title: stripControlChars(group.title).trim(),
+      trackIds: [...new Set(group.trackIds.map(wholeIdValue))],
+    }))),
+  body('source')
+    .optional({ nullable: true })
+    .isString()
+    .withMessage('source must be a string')
+    .isIn(GENRE_SPLIT_SOURCES)
+    .withMessage('source must be likes or playlist'),
+  runField,
+  handleValidationErrors
+];

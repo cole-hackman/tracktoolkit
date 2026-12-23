@@ -197,3 +197,22 @@ export const playlistCoversLimiter = createUserLimiter({
   max: 120,
   message: 'Too many cover requests in the last hour, please try again later.',
 });
+
+/**
+ * Split by genre — per user. Grouping a library is one classify call per
+ * 2,000 tracks and creating is one call per few groups, so a single run is a
+ * dozen or more calls and would spend the shared 20/hour write budget. The
+ * create route still paces every write against SoundCloud. Mount after
+ * authenticateUser, or it silently keys on the IP (see createUserLimiter).
+ */
+export const genreClassifyLimiter = createUserLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 120,
+  message: 'Too many grouping requests in the last hour, please try again later.',
+});
+
+export const genreSplitLimiter = createUserLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  message: 'Too many playlists created in the last hour, please try again later.',
+});
