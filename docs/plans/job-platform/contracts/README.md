@@ -48,12 +48,12 @@ Cole decided on 2026-12-22 to ask SoundCloud whether a bulk job may continue
 after the user leaves, and to build meanwhile. Until SoundCloud answers, these
 contracts assume the conservative position: **unlike, unfollow, unrepost and
 playlist jobs may continue in the background; like jobs may not outlive the
-user's session.** Cole did not state that position himself. It appears as
+user's session.** Cole confirmed that position on 2026-12-23. It appears as
 `session_bound` in C1 and C2 and as a refusal reason in C4 and C5, and each
 place is marked "session rule". If the answer or Cole's decision differs,
 those are the places to change; nothing else depends on it.
 
-## Decisions made while writing these, for Cole to confirm
+## Decisions made while writing these, confirmed by Cole 2026-12-23
 
 Each is argued in the file named.
 
@@ -62,8 +62,7 @@ Each is argued in the file named.
 2. The budget API is gRPC between Go services, not HTTP and JSON
    (`budget.proto`).
 3. A job's deadline is seven days after submission for background kinds, and
-   a session-bound job never parks (`schema.sql`, "Deadline"). The seven days
-   is a placeholder for Cole to set.
+   a session-bound job never parks (`schema.sql`, "Deadline").
 4. The trace carries an `incomplete` flag beside the outcome, which the plan's
    example line did not have (`trace.schema.json`).
 5. The start marker is an operation-log row with a `read:` action

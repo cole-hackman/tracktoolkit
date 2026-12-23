@@ -89,7 +89,7 @@ Limits, stated so the numbers are read correctly:
 - A request still running when a query runs also reads as cut off.
 
 Why a row with a `read:` action, and not a new table, a new prefix or a log
-line (Cole to confirm):
+line (confirmed by Cole, 2026-12-23):
 
 - A table needs a SQL file, a preflight entry, a cascade and an export entry.
   A row in `operation_logs` already has all four.

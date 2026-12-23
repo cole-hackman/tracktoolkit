@@ -112,9 +112,9 @@ CREATE INDEX jobs_user_created_idx  ON jobs (user_id, created_at);
 --   parked:    bucket_empty, account_ceiling, paused
 --
 -- Deadline.
---   Background kinds: deadline_at = created_at + 7 days. The length is Cole's
---   to set (it is the longest a job may wait across allowance resets before
---   the user is assumed to have moved on); 7 days is a placeholder.
+--   Background kinds: deadline_at = created_at + 7 days (Cole, 2026-12-23).
+--   It is the longest a job may wait across allowance resets before the user
+--   is assumed to have moved on.
 --   Session-bound kinds: deadline_at = created_at + 24 hours, and the job is
 --   never parked. When the allowance is empty it ends 'partial' with
 --   'allowance_exhausted', and when the browser has been gone longer than the
@@ -147,8 +147,9 @@ CREATE TABLE job_items (
 --
 -- A playlist title is not stored here. The create's title stays in
 -- jobs.params for as long as the job row lives, and is the one piece of user
--- text the tables hold. Flagged for Cole: P9 says "ids, never titles", and a
--- create cannot be retried or reconciled without the title.
+-- text the tables hold. Allowed by Cole on 2026-12-23 as the one exception to
+-- "ids, never titles" (P9): a create cannot be retried or reconciled without
+-- the title.
 
 CREATE TABLE job_events (
   id      bigserial PRIMARY KEY,                        -- the server-sent event id; a reconnect resumes after it
@@ -219,8 +220,9 @@ CREATE INDEX sc_rate_observations_at_idx ON sc_rate_observations (at);
 --     jobs (and rate_grants → users). Deleting a user removes all of it.
 --   Export (GET /api/auth/export): jobs with its counts and states, and
 --     job_items. job_events, job_outbox and rate_grants are working state
---     derived from those and would be export exceptions with that reason;
---     Cole decides, because the privacy page says "every row keyed to you".
+--     derived from those and are export exceptions with that reason (Cole,
+--     2026-12-23). The privacy page says "every row keyed to you", so its
+--     wording is checked when the tables are built.
 --   Retention: job_items and job_events are pruned a set time after
 --     jobs.finished_at; sc_rate_observations and settled rate_grants by age.
 --     The periods are Cole's and the code is in server/lib/retention.js,

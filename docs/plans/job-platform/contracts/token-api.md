@@ -112,10 +112,11 @@ it; `infra/deploy.sh` removes hand-set settings). Workers read the same secret
 through the cluster's Key Vault integration. Rotation: add the new key under a
 new key id, deploy workers signing with it, then remove the old one.
 
-## Open for Cole
+## Decided, and set aside
 
-- Whether the route should also be limited by network (the cluster's outbound
-  address) on top of the signature. The app has no network restriction today;
-  the signature is the control proposed here.
+- The route is protected by the signature only, with no network restriction
+  (Cole, 2026-12-23). The app has no network restriction today. Limiting the
+  route to the cluster's outbound address can be added later without changing
+  this contract.
 - The alternative he set aside for now: a rotation guard in the database so
   that Go can refresh. Recorded so it is not rediscovered as new.

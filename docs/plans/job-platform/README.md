@@ -109,28 +109,30 @@ The Chrome extension (private repository) calls one of the seven routes,
 `POST /api/playlists/from-likes`, with `trackIds` and `title`. It sends no
 `run`, which the route accepts.
 
-## Open questions for Cole
+## Decided by Cole, 2026-12-23
 
-Collected from the contracts; each has a recommendation there.
+The nine questions the contracts raised, each answered as recommended. They
+are also in `docs/decisions.md`.
 
-1. **Background jobs for likes.** The contracts assume like jobs may not
-   outlive the user's session until SoundCloud answers. That is a
-   conservative reading, not Cole's words (contracts/README.md).
+1. **Background jobs for likes.** Like jobs may not outlive the user's
+   session until SoundCloud answers. Playlist jobs may continue in the
+   background (contracts/README.md, "session rule").
 2. **Postgres schema.** Job tables in `public` as Prisma models; only the
    queue library's tables in a schema of their own (contracts/schema.sql).
-3. **The start marker's action name**, `read:run-start`
-   (contracts/cutover.md).
-4. **A job's deadline**: seven days for background kinds is a placeholder
+3. **The start marker** stays an operation-log row with the action
+   `read:run-start` (contracts/cutover.md).
+4. **A job's deadline** is seven days after submission for background kinds
    (contracts/schema.sql).
-5. **A playlist title in `jobs.params`.** A create cannot be retried or
-   reconciled without it; the plan says job records hold ids only
+5. **A playlist title may be held in `jobs.params`** for as long as the job
+   row lives. It is the one piece of user text the job tables hold
    (contracts/schema.sql).
-6. **What the export shows** of a user's jobs (contracts/schema.sql).
-7. **gRPC for the budget API** (contracts/budget.proto).
-8. **Whether the token route is also restricted by network**
-   (contracts/token-api.md).
-9. **The size buckets**, frozen only once the size distribution is measured
-   (contracts/telemetry.md).
+6. **The export shows `jobs` and `job_items`.** `job_events`, `job_outbox`
+   and `rate_grants` are export exceptions (contracts/schema.sql).
+7. **The budget API is gRPC** between the Go services (contracts/budget.proto).
+8. **The token route is protected by its signature only** for now, with no
+   network restriction (contracts/token-api.md).
+9. **The size buckets** are frozen only once the size distribution is
+   measured (contracts/telemetry.md).
 
 ## Not in phase one
 

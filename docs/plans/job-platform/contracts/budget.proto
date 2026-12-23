@@ -15,7 +15,7 @@
 //   - A refusal is not an error. The worker releases its lease and yields
 //     until retry_at.
 //
-// Why gRPC and not HTTP with JSON (decided while writing; Cole to confirm):
+// Why gRPC and not HTTP with JSON (confirmed by Cole, 2026-12-23):
 // both ends are Go services inside the cluster, the call is on the hot path
 // of every SoundCloud request, and deadlines must propagate so that "late"
 // means "no". The web app never calls this service: it records what it sees
