@@ -2,10 +2,9 @@
 
 ## Now
 - **Split by Genre** (admin-only, `/split-by-genre`; branch
-  `feat/split-by-genre`, rules in `.claude/rules/genre-split.md`): built and
-  tested; a real create run has not been done. Export Library (#156) is live,
-  signed-in flow not yet run by Cole. **Job platform** (read
-  `docs/plans/job-platform/README.md`): the ten contracts are merged (#159).
+  `feat/split-by-genre`, `.claude/rules/genre-split.md`): built, no real
+  create run yet. Export Library (#156) is live, signed-in flow not run by
+  Cole. **Job platform** (`docs/plans/job-platform/README.md`): #159 merged.
 - **Public tool pages:** ten live under `/tools/`; the five from #155 have no
   screenshot. The home grid has 15 cards (#161, #163).
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%; nothing
