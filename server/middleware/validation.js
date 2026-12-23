@@ -6,6 +6,7 @@ import { GATE_ACTIONS, GATE_OUTCOMES, GATE_RESULTS_MAX, GATE_SITES } from '../li
 import { GENRE_FOCUS_SLUGS } from '../lib/genres.js';
 import { isSoundCloudApiUrl } from '../lib/sc-cursor.js';
 import { isAllowedSourceUrl } from '../lib/setlist.js';
+import { runField } from '../lib/run-info.js';
 
 function validateSoundCloudUrl(value) {
   if (!value) return true;
@@ -195,6 +196,7 @@ export const validateMergePlaylists = [
     }
     return true;
   }),
+  runField,
   handleValidationErrors
 ];
 
@@ -340,6 +342,7 @@ export const validateCreateFromLikes = [
     }
     return true;
   }),
+  runField,
   handleValidationErrors
 ];
 
@@ -499,6 +502,7 @@ export const validateClonePlaylist = [
     .trim()
     .isLength({ min: 1, max: 200 })
     .withMessage('Title must be between 1 and 200 characters'),
+  runField,
   handleValidationErrors
 ];
 
@@ -544,6 +548,7 @@ export const validateBulkUnlike = [
     .isArray({ min: 1, max: 100 })
     .withMessage('trackIds must be an array with 1-100 items'),
   scalarIdField('trackIds.*', 'Each trackId must be a positive integer'),
+  runField,
   handleValidationErrors
 ];
 
@@ -555,6 +560,7 @@ export const validateBulkLike = [
     .isArray({ min: 1, max: 100 })
     .withMessage('trackIds must be an array with 1-100 items'),
   scalarIdField('trackIds.*', 'Each trackId must be a positive integer'),
+  runField,
   handleValidationErrors
 ];
 
@@ -644,6 +650,7 @@ export const validateBulkUnfollow = [
     .isArray({ min: 1, max: 100 })
     .withMessage('userIds must be an array with 1-100 items'),
   scalarIdField('userIds.*', 'Each userId must be a positive integer'),
+  runField,
   handleValidationErrors
 ];
 
@@ -660,6 +667,7 @@ export const validateBulkUnrepost = [
   body('items.*.resourceType')
     .isIn(['track', 'playlist'])
     .withMessage('Each item resourceType must be track or playlist'),
+  runField,
   handleValidationErrors
 ];
 

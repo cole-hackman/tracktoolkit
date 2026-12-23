@@ -6,6 +6,7 @@ import { requireCanDownload } from '../middleware/download-access.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { logOperation, startOperationTimer, extractClientInfo, instrumentRead } from '../lib/analytics.js';
+import { markRunStart } from '../lib/run-info.js';
 import { harvestTracks, harvestPlaylists } from '../lib/catalog.js';
 import { piggybackEnrichment } from '../lib/enrichment.js';
 import logger from '../lib/logger.js';
@@ -807,7 +808,7 @@ function sourceRefusalResponse(err, { secretToken }) {
  * POST /api/playlists/clone
  * Clones another user's playlist to the current user's account
  */
-router.post('/playlists/clone', authenticateUser, validateClonePlaylist, heavyOperationRateLimiter, async (req, res) => {
+router.post('/playlists/clone', authenticateUser, validateClonePlaylist, heavyOperationRateLimiter, markRunStart('clone'), async (req, res) => {
   // Set immediately BEFORE each create or PUT: a write that timed out or came
   // back 502 may still have landed, so this is what picks the 502 wording.
   let writeAttempted = false;
@@ -1991,7 +1992,7 @@ router.get('/downloads/history', authenticateUser, adminAuth, async (req, res) =
  * POST /api/playlists/merge
  * Merge multiple playlists (into new or existing playlist)
  */
-router.post('/playlists/merge', authenticateUser, heavyOperationRateLimiter, validateMergePlaylists, async (req, res) => {
+router.post('/playlists/merge', authenticateUser, heavyOperationRateLimiter, validateMergePlaylists, markRunStart('merge'), async (req, res) => {
   const elapsed = startOperationTimer();
   // Set immediately BEFORE each create or PUT. A write that timed out or came
   // back 502 may still have landed upstream, so "attempted" is the only honest
@@ -3168,7 +3169,7 @@ router.post(
  * Create playlist(s) from liked tracks, or append to an existing playlist.
  * Uses 100-track batches. If >500 tracks, creates multiple playlists.
  */
-router.post('/playlists/from-likes', authenticateUser, heavyOperationRateLimiter, validateCreateFromLikes, async (req, res) => {
+router.post('/playlists/from-likes', authenticateUser, heavyOperationRateLimiter, validateCreateFromLikes, markRunStart('from-likes'), async (req, res) => {
   // Set immediately BEFORE each create or PUT (see the merge handler).
   let writeAttempted = false;
   try {
@@ -4053,7 +4054,7 @@ const bulkUnlikeLock = createUserRunLock();
  * Unlike up to 100 tracks. Sequential and paced; stops at the first exhausted
  * 429 and treats a 404 as already unliked (runBulkDelete in lib/bulk-write.js).
  */
-router.post('/likes/tracks/bulk-unlike', authenticateUser, heavyOperationRateLimiter, validateBulkUnlike, async (req, res) => {
+router.post('/likes/tracks/bulk-unlike', authenticateUser, heavyOperationRateLimiter, validateBulkUnlike, markRunStart('bulk-unlike'), async (req, res) => {
   const userId = req.user.id;
   if (!bulkUnlikeLock.tryAcquire(userId)) {
     return res.status(409).json({ error: 'An unlike is already running for your account. Wait for it to finish.' });
@@ -4150,7 +4151,7 @@ const bulkLikeInFlight = new Set();
  * untried tracks come back as `skipped` with `rateLimited: true` so the
  * client can stop too. Also stops when the client disconnects.
  */
-router.post('/likes/tracks/bulk-like', authenticateUser, heavyOperationRateLimiter, validateBulkLike, async (req, res) => {
+router.post('/likes/tracks/bulk-like', authenticateUser, heavyOperationRateLimiter, validateBulkLike, markRunStart('bulk-like'), async (req, res) => {
   const userId = req.user.id;
   if (bulkLikeInFlight.has(userId)) {
     return res.status(409).json({ error: 'A bulk like is already running for your account. Wait for it to finish.' });
@@ -4283,7 +4284,7 @@ const bulkUnfollowLock = createUserRunLock();
  * Unfollow up to 100 users. Same loop as bulk unlike: stops at the first
  * exhausted 429, and a 404 means the follow is already gone.
  */
-router.post('/followings/bulk-unfollow', authenticateUser, heavyOperationRateLimiter, validateBulkUnfollow, async (req, res) => {
+router.post('/followings/bulk-unfollow', authenticateUser, heavyOperationRateLimiter, validateBulkUnfollow, markRunStart('bulk-unfollow'), async (req, res) => {
   const ownerId = req.user.id;
   if (!bulkUnfollowLock.tryAcquire(ownerId)) {
     return res.status(409).json({ error: 'An unfollow is already running for your account. Wait for it to finish.' });
@@ -4427,7 +4428,7 @@ router.get('/users/:userUrn/related', authenticateUser, validateUserUrnParam, as
  * Remove multiple reposts at once.
  * Body: { items: Array<{ id: number; resourceType: 'track' | 'playlist' }> }
  */
-router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter, validateBulkUnrepost, async (req, res) => {
+router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter, validateBulkUnrepost, markRunStart('bulk-remove-reposts'), async (req, res) => {
   try {
     const { items } = req.body;
     const results = [];
