@@ -30,7 +30,7 @@ export const CACHE_TTL = {
  * requests arriving while a full-library crawl is in progress both miss, and
  * both run the crawl. That is the common case on a cold page load, where the
  * dashboard and the tool page ask for the same resource within milliseconds.
- * Same shape as inFlightRefreshes in soundcloud-client.js.
+ * The same idea as the per-user lane token refreshes share (token-lane.js).
  */
 const inFlightLoads = new Map();
 
@@ -49,14 +49,15 @@ const inFlightLoads = new Map();
  * refuses to publish if the mark has moved; a reader refuses a snapshot synced
  * at or before the mark.
  *
- * It is per-process state. At `instance_count > 1` (.do/app.yaml) a second
+ * It is per-process state. With more than one instance or worker (`capacity`
+ * and `numberOfWorkers` in infra/main.bicep, both pinned to 1) a second
  * instance has an empty map: a crawl there that straddles a mutation made here
  * passes its own mark check and republishes the pre-mutation items as
  * `complete`, with a `syncedAt` newer than this instance's invalidation —
  * which then defeats this instance's reader guard too. The durable tier makes
  * that worse than the old in-memory cache, because the row looks
  * authoritative. Closing it across instances needs the mark persisted (a
- * revision column on library_cache_states); until then instance_count is the
+ * revision column on library_cache_states); until then that pin is the
  * gate. See CLAUDE.md, Known Limitations #6.
  *
  * Two different values, because the two comparisons want different things:
@@ -289,8 +290,9 @@ export function loadCachedPlaylists(req) {
       // returning up to 500 full track objects, to read one artwork_url off
       // tracks[0]. That fan-out was the dominant cost of this endpoint and its
       // swallowed errors turned the resulting 429s into silently missing
-      // covers. Clients that want a real per-playlist cover can ask for one
-      // lazily; the owner avatar is a fine placeholder in a list view.
+      // covers. A page that wants a real cover asks GET /api/playlists/covers
+      // for the rows on screen (lib/playlist-covers.js); the owner avatar is
+      // the placeholder until that answers.
       const collection = playlists.map((p) => {
         const idNum = typeof p.id === 'string' ? parseInt(p.id, 10) : p.id;
         const coverUrl = p.artwork_url || p.user?.avatar_url || '';
@@ -321,6 +323,10 @@ export function loadCachedMe(req) {
  */
 export function invalidatePlaylistState(userId) {
   invalidateUserCollections(userId, ['playlists']);
+  // Cover tiles are read from a playlist's first tracks, which a reorder, an
+  // append to an empty playlist or a removal changes ('playlist-covers' is
+  // PLAYLIST_COVERS_NAMESPACE in lib/playlist-covers.js).
+  requestCache.invalidateNamespaceForUser('playlist-covers', userId);
 }
 
 /* ── Read-through across both cache tiers ───────────────────────────────── */

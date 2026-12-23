@@ -33,6 +33,11 @@ async function pickSeed(page: Page) {
 }
 
 test("genre focus select is labelled, described, and audits clean: /growth/", async ({ page }) => {
+  // Before the seed is ticked: ticking it enables "Scan Networks", which fades
+  // from 50% to full opacity over 150 ms, and an audit that lands inside the
+  // fade reads the blended colours as a contrast failure (see the same note
+  // in sort-likes.spec.ts).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await mockApi(page);
   await pickSeed(page);
 
@@ -41,6 +46,26 @@ test("genre focus select is labelled, described, and audits clean: /growth/", as
   await expect(select).toHaveValue("any");
   await expect(select).toHaveAccessibleDescription(/Only suggests accounts whose recent tracks match/);
   await expectNoBlockingViolations(page);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("the select offers every genre family and sends a newer one: /growth/", async ({ page }) => {
+  await mockApi(page);
+  await pickSeed(page);
+
+  const select = page.getByLabel("Genre focus");
+  const labels = await select.locator("option").allTextContents();
+  // "Any genre" plus the 28 families of the server's genre taxonomy.
+  expect(labels).toHaveLength(29);
+  expect(labels[0]).toBe("Any genre");
+  expect(labels).toEqual(expect.arrayContaining(["House", "Folk", "UK garage", "Rock", "Spoken word"]));
+
+  await select.selectOption("uk-garage");
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.url().includes("/api/growth/discover") && r.method() === "POST"),
+    page.getByRole("button", { name: /Scan Networks/ }).click(),
+  ]);
+  expect((request.postDataJSON() as { genre?: string }).genre).toBe("uk-garage");
   await expectNoHorizontalOverflow(page);
 });
 

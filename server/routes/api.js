@@ -1,7 +1,7 @@
 import express from 'express';
 import { soundcloudClient, fetchWithTimeout } from '../lib/soundcloud-client.js';
 import prisma from '../lib/prisma.js';
-import { createUserLimiter, heavyOperationRateLimiter, libraryReadRateLimiter } from '../middleware/rateLimiter.js';
+import { createUserLimiter, heavyOperationRateLimiter, libraryReadRateLimiter, playlistCoversLimiter, sortCommitLimiter, trackStreamLimiter } from '../middleware/rateLimiter.js';
 import { requireCanDownload } from '../middleware/download-access.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import { authenticateUser } from '../middleware/auth.js';
@@ -9,7 +9,7 @@ import { logOperation, startOperationTimer, extractClientInfo, instrumentRead } 
 import { harvestTracks, harvestPlaylists } from '../lib/catalog.js';
 import { piggybackEnrichment } from '../lib/enrichment.js';
 import logger from '../lib/logger.js';
-import { classifyScError, scErrorResponse, tagPlaylistReadFailure } from '../lib/sc-errors.js';
+import { classifyScError, scErrorResponse, scErrorStatus, scItemErrorText, SC_ITEM_ERROR_TEXT, tagPlaylistReadFailure } from '../lib/sc-errors.js';
 import {
   sleep,
   SC_WRITE_PACING_MS,
@@ -18,8 +18,9 @@ import {
   SC_READ_CONCURRENCY,
   mapWithConcurrency,
 } from '../lib/pacing.js';
+import { runBulkDelete, summarizeBulk, createUserRunLock } from '../lib/bulk-write.js';
 import { extractNumericId, normalizeResource, normalizeResourceV2, normalizeTrackForLibraryBrowser, normalizePlaylistForLibraryBrowser } from '../lib/normalize.js';
-import { getCachedResolve, setCachedResolve } from '../lib/resolve-cache.js';
+import { getCachedResolve, setCachedResolve, isShareableResolve } from '../lib/resolve-cache.js';
 import {
   CACHE_TTL,
   getCachedUserPayload,
@@ -31,18 +32,27 @@ import {
   invalidateUserCollections,
   invalidatePlaylistState,
 } from '../lib/social-cache.js';
-import { safeError } from '../lib/safe-error.js';
+import { safeError, safeErrorBrief, logFailure, rawErrorMessage, storedErrorText } from '../lib/safe-error.js';
 import { GATE_ACTION_NAME, gateResultKey } from '../lib/gate-results.js';
 import { downloadTrackIdFromUrl, isAllowedDownloadRedirectTarget, isAllowedDownloadUrl } from '../lib/download-utils.js';
 import { cursorEndpoint, InvalidCursorError } from '../lib/sc-cursor.js';
 import { buildDashboardSummary } from '../lib/dashboard-summary.js';
 import { summarizeLibraryAudit } from '../lib/library-audit.js';
 import { pagePlaylistsWithTracks } from '../lib/playlist-pages.js';
+import {
+  coverTilesFromTracks,
+  parseCoverIds,
+  readCachedCovers,
+  writeCachedCovers,
+  PLAYLIST_COVER_TILES,
+  PLAYLIST_COVER_TTL_MS,
+} from '../lib/playlist-covers.js';
 import { comparePlaylists } from '../lib/playlist-compare.js';
 import {
   duplicateTrackBetweenPlaylists,
   moveTrackBetweenPlaylists,
   readPlaylistForRewrite,
+  findUncopiedSources,
   writeGrowingPrefix,
   assertAppendable,
   PlaylistReadIncompleteError,
@@ -87,12 +97,17 @@ import {
   validateEvent,
   validateLibraryAudit,
   validatePlaylistTrackSearch,
+  validatePlaylistCovers,
   validateBulkRemovePlaylistTracks,
   validateBulkAddPlaylistTracks,
   validateSetlistMatch,
   validateSetlistPlaylist,
+  validateSortApply,
+  validateSortUnlike,
+  validateTrackStream,
 } from '../middleware/validation.js';
 import { buildSetlistDescription, dedupeTracks } from '../lib/setlist.js';
+import { planSortApply, sortOverflowTitle, SORT_DEFAULT_DESCRIPTION } from '../lib/sort-likes.js';
 import { canonicalSoundCloudUrl, extractSecretToken, stripSecretToken } from '../lib/secret-link.js';
 const router = express.Router();
 
@@ -128,8 +143,9 @@ function playlistDescriptionWithToolkit(operationDescription) {
 const OEMBED_TIMEOUT_MS = 4000;
 
 function shouldRetryPublicly(error) {
-  const message = String(error?.message || '');
-  if (error?.name === 'AbortError' || /abort/i.test(message)) return false;
+  // Read through the helpers that cannot throw: `error` is whatever was thrown.
+  const message = rawErrorMessage(error, '');
+  if (safeErrorBrief(error).name === 'AbortError' || /abort/i.test(message)) return false;
   if (/\b429\b/.test(message)) return false;
   if (/\b5\d\d\b/.test(message)) return false;
   return true;
@@ -344,6 +360,70 @@ router.get('/library/audit', authenticateUser, instrumentRead('library-audit'), 
   } catch (error) {
     logger.error('Library audit error:', safeError(error));
     res.status(500).json({ error: 'Failed to audit library' });
+  }
+});
+
+/**
+ * Cover tiles for the caller's playlists that have no artwork of their own:
+ * the artwork of each one's first four tracks, which the page draws as a 2x2
+ * grid. Lazy and bounded on purpose (see lib/playlist-covers.js): only the ids
+ * asked for, only playlists in the caller's own list, only those without
+ * artwork, one small read each, remembered per user. A playlist whose read
+ * fails is named in `failed` (the page keeps its placeholder and may ask
+ * again); the first 429 stops the remaining reads and sets `rateLimited`.
+ */
+router.get('/playlists/covers', authenticateUser, validatePlaylistCovers, playlistCoversLimiter, async (req, res) => {
+  try {
+    const { collection } = await loadCachedPlaylists(req);
+    const own = new Map((collection || []).map((p) => [Number(p.id), p]));
+    const ids = parseCoverIds(req.query.ids) ?? [];
+    const wanted = ids.filter((id) => own.has(id) && !own.get(id).artwork_url);
+
+    const userId = req.user.id;
+    const covers = {};
+    const cached = readCachedCovers(requestCache, userId);
+    const toRead = [];
+    for (const id of wanted) {
+      if (cached.has(id)) covers[id] = cached.get(id).tiles;
+      else toRead.push(id);
+    }
+
+    const failed = [];
+    const errors = [];
+    const read = new Map();
+    let rateLimited = false;
+    await mapWithConcurrency(toRead, SC_READ_CONCURRENCY, async (id) => {
+      if (rateLimited) {
+        failed.push(id);
+        return;
+      }
+      try {
+        const tiles = coverTilesFromTracks(
+          await soundcloudClient.getPlaylistFirstTracks(req.accessToken, req.refreshToken, id, PLAYLIST_COVER_TILES),
+        );
+        covers[id] = tiles;
+        read.set(id, { tiles, expiresAt: Date.now() + PLAYLIST_COVER_TTL_MS });
+      } catch (err) {
+        if (err?.status === 429) rateLimited = true;
+        failed.push(id);
+        errors.push(err);
+      }
+    });
+
+    if (read.size > 0) {
+      // Read again before writing: a playlist mutation during the reads
+      // cleared the entry, and what was cached before it must not come back.
+      const current = readCachedCovers(requestCache, userId);
+      for (const [id, entry] of read) current.set(id, entry);
+      writeCachedCovers(requestCache, userId, current);
+    }
+    if (errors.length > 0) {
+      logFailure('Playlist covers: reads failed', { failed: failed.length, total: toRead.length, rateLimited }, { first: errors[0] });
+    }
+    res.json({ covers, failed, rateLimited });
+  } catch (error) {
+    logger.error('Playlist covers error:', safeError(error));
+    res.status(500).json({ error: 'Failed to load playlist covers' });
   }
 });
 
@@ -1374,6 +1454,74 @@ router.get('/reposts/paged', authenticateUser, instrumentRead('reposts-paged'), 
 });
 
 /**
+ * User-facing text for one failed source delete after a merge. Fixed phrases
+ * only: never `err.message`, which says whatever the thrower wrote.
+ */
+function mergeDeleteErrorText(err) {
+  switch (classifyScError(err)) {
+    case 'not_found': return 'Playlist not found on SoundCloud';
+    case 'rate_limited': return 'SoundCloud rate limit reached — try again later';
+    case 'upstream_unavailable': return 'SoundCloud did not respond — try again later';
+    default: return 'Delete failed';
+  }
+}
+
+/**
+ * The HTTP status a failed resolve attempt carries, or null. resolveAny and
+ * resolvePublic throw plain Errors ("Resolve error: 404") with no `status`,
+ * so it is read off that exact message and nothing else is taken from the
+ * text. Null means no status at all: a failed token refresh, a database
+ * error on the token save, the network, a body that is not JSON, or
+ * something that is not an error. Cannot throw.
+ */
+function resolveFailureStatus(err) {
+  const status = scErrorStatus(err);
+  if (Number.isInteger(status)) return status;
+  const fromMessage = /^Resolve (?:follow )?error: (\d{3})$/.exec(rawErrorMessage(err, ''));
+  return fromMessage ? Number(fromMessage[1]) : null;
+}
+
+/**
+ * The phrase a failed resolve attempt picks, or null when it picks none:
+ * there is no status, or the status has no phrase (400, 410, 500).
+ *
+ * @returns {'not_found'|'refused'|'rate_limited'|'upstream_unavailable'|null}
+ */
+function resolveFailureKind(err) {
+  const status = resolveFailureStatus(err);
+  if (status === 404) return 'not_found';
+  if (status === 401 || status === 403) return 'refused';
+  return classifyScError(err) ?? classifyScError({ status });
+}
+
+const RESOLVE_FAILURE_TEXT = {
+  ...SC_ITEM_ERROR_TEXT,
+  not_found: 'Not found on SoundCloud, or private',
+  refused: 'SoundCloud refused this link. It may be private',
+};
+
+/**
+ * User-facing text for one failed URL in a batch resolve. Fixed phrases only.
+ *
+ * A link can fail twice: with the user's token (`firstErr`), then without one
+ * (`publicErr`, when a public retry was made and failed too). The phrase comes
+ * from the first failure when it picks one (`resolveFailureKind`), because
+ * that is the attempt that could see the link. When it picks none, the public
+ * attempt may only add what it can actually know: not found, rate limited, no
+ * answer. "Refused" without credentials means only that the link needs some,
+ * so it is not repeated as if it were a finding; the item then says no more
+ * than that it failed.
+ */
+function batchResolveErrorText(firstErr, publicErr = null) {
+  let kind = resolveFailureKind(firstErr);
+  if (!kind && publicErr) {
+    const publicKind = resolveFailureKind(publicErr);
+    if (publicKind !== 'refused') kind = publicKind;
+  }
+  return RESOLVE_FAILURE_TEXT[kind] ?? 'Resolve failed';
+}
+
+/**
  * POST /api/resolve
  * Resolve a SoundCloud URL
  */
@@ -1385,8 +1533,9 @@ async function handleResolve(req, res) {
     const cleaned = sanitizeUrl(rawUrl);
     if (!cleaned) return res.status(400).json({ error: 'Invalid SoundCloud URL' });
 
-    const cached = getCachedResolve(cleaned);
-    if (cached) {
+    const cachedEntry = getCachedResolve(cleaned);
+    if (cachedEntry) {
+      const cached = cachedEntry.v1;
       logOperation({
         userId: req.user.id,
         action: 'resolve',
@@ -1397,7 +1546,10 @@ async function handleResolve(req, res) {
       });
       if (!useV2) return res.json(cached);
       return res.json({
-        data: normalizeResourceV2(cached) || cached,
+        // The v2 payload stored at write time. Running normalizeResourceV2 on
+        // the v1 object here would fall through its heuristics and label every
+        // track and playlist `user` (v1 has `type`, not `kind`).
+        data: cachedEntry.v2 || cached,
         meta: {
           version: '2',
           source_url: cleaned,
@@ -1456,12 +1608,18 @@ async function handleResolve(req, res) {
       }
     } catch {}
 
-    setCachedResolve(cleaned, normalized);
+    const normalizedV2 = normalizeResourceV2(resource);
+    // The cache is shared by every user and keyed by URL alone, so only what
+    // anyone could resolve goes in. A private track or playlist resolved with
+    // this user's token must not be served to the next caller from memory.
+    if (isShareableResolve(resource)) {
+      setCachedResolve(cleaned, { v1: normalized, v2: normalizedV2 });
+    }
     if (!useV2) {
       res.json(normalized);
     } else {
       res.json({
-        data: normalizeResourceV2(resource),
+        data: normalizedV2,
         meta: {
           version: '2',
           source_url: cleaned,
@@ -1723,7 +1881,7 @@ router.post('/downloads/gate-results', authenticateUser, requireCanDownload, val
           via: 'extension',
           ...(result.title ? { title: result.title } : {}),
           ...(result.artist ? { artist: result.artist } : {}),
-          ...(result.reason ? { reason: result.reason } : {}),
+          ...(result.reason && storedErrorText(result.reason) ? { reason: storedErrorText(result.reason) } : {}),
           ...(Array.isArray(result.actions) && result.actions.length ? { actions: result.actions } : {}),
         },
       });
@@ -1912,6 +2070,7 @@ router.post('/playlists/merge', authenticateUser, heavyOperationRateLimiter, val
         overflowPlaylists.push({
           id: newPl.id,
           title: partTitle,
+          permalink_url: newPl.permalink_url,
           trackCount: chunk.length,
           partNumber,
         });
@@ -1920,7 +2079,16 @@ router.post('/playlists/merge', authenticateUser, heavyOperationRateLimiter, val
       // Optionally delete source playlists (never delete the target)
       let deletedPlaylistIds = [];
       let deleteErrors = [];
+      // Deleting is permanent, so first check that nothing in a source is
+      // missing from what was written (blocked tracks are never merged in).
       if (deleteAfterMerge) {
+        await sleep(SC_WRITE_PACING_MS);
+        deleteErrors = await findUncopiedSources(soundcloudClient, req.accessToken, req.refreshToken, {
+          sourceIds: sourcePlaylistIds,
+          writtenIds: [targetPlaylistId, ...overflowPlaylists.map((p) => p.id)],
+        });
+      }
+      if (deleteAfterMerge && deleteErrors.length === 0) {
         const toDelete = sourcePlaylistIds.filter(id => id !== targetPlaylistId);
         for (const id of toDelete) {
           await sleep(SC_WRITE_PACING_MS);
@@ -1928,7 +2096,11 @@ router.post('/playlists/merge', authenticateUser, heavyOperationRateLimiter, val
             await soundcloudClient.deletePlaylist(req.accessToken, req.refreshToken, id);
             deletedPlaylistIds.push(id);
           } catch (err) {
-            deleteErrors.push({ id, error: safeError(err).message || 'Delete failed' });
+            // The Combine page prints `error` verbatim, so it is a fixed phrase
+            // picked from the error class, whatever the thrown thing says. The
+            // log gets the error's name, code and status.
+            logFailure('[merge] source delete failed', { playlistId: id }, { error: err });
+            deleteErrors.push({ id, error: mergeDeleteErrorText(err) });
           }
         }
       }
@@ -1967,7 +2139,7 @@ router.post('/playlists/merge', authenticateUser, heavyOperationRateLimiter, val
       invalidatePlaylistState(req.user.id);
 
       return res.json({
-        playlist: { id: targetPlaylistId, title: targetPlaylist.title },
+        playlist: { id: targetPlaylistId, title: targetPlaylist.title, permalink_url: targetPlaylist.permalink_url },
         overflowPlaylists: overflowPlaylists.length > 0 ? overflowPlaylists : undefined,
         deletedPlaylistIds: deletedPlaylistIds.length > 0 ? deletedPlaylistIds : undefined,
         deleteErrors: deleteErrors.length > 0 ? deleteErrors : undefined,
@@ -3132,6 +3304,264 @@ router.post('/playlists/from-likes', authenticateUser, heavyOperationRateLimiter
 });
 
 /**
+ * POST /api/sort/apply — Sort Likes: file marked tracks into ONE destination.
+ *
+ * Sort Likes is admin-only for now (Cole, 2026-11-16): all three of its
+ * routes run adminAuth right after authenticateUser, and the page renders
+ * nothing for other accounts.
+ *
+ * Body: `{ playlistId }` for an existing playlist or `{ title, description? }`
+ * for a new one, plus `trackIds`. The client calls this once per destination,
+ * in turn, and records each success in its saved session, so a commit that is
+ * interrupted resumes without writing a destination twice.
+ *
+ * Existing targets go through the same guards as every append writer:
+ * readPlaylistForRewrite (all-access read, short read refused),
+ * assertAppendable (over 500 refused before any write) and writeGrowingPrefix
+ * with the existing length as floor. Tracks already present are not written
+ * and count as filed. What does not fit under 500 goes into new playlists
+ * "<title> (2)", "(3)", … (planSortApply).
+ *
+ * `filedTrackIds` is the set the client may unlike: every id now in the
+ * target or an overflow. On a failure after some writes, the 502 carries the
+ * playlists finished so far and the ids they hold, so nothing written is
+ * forgotten and nothing unwritten is unliked.
+ *
+ * Middleware order: validator before limiter, so a cross-site form post (an
+ * empty body under express.json()) dies at the validator and cannot spend a
+ * real user's budget. sortCommitLimiter is per user and must follow
+ * authenticateUser.
+ */
+router.post('/sort/apply', authenticateUser, adminAuth, validateSortApply, sortCommitLimiter, async (req, res) => {
+  const elapsed = startOperationTimer();
+  let writeAttempted = false;
+  const playlists = [];
+  const filed = [];
+  try {
+    const { playlistId, title, description } = req.body;
+    let existingIds = [];
+    let target = null;
+    if (playlistId) {
+      ({ playlist: target, ids: existingIds } = await readPlaylistForRewrite(
+        soundcloudClient, req.accessToken, req.refreshToken, playlistId,
+      ).catch(tagPlaylistReadFailure(playlistId)));
+      assertAppendable(existingIds);
+    }
+
+    const plan = planSortApply({ existingIds, trackIds: req.body.trackIds });
+    const baseTitle = target ? (target.title || 'Playlist') : title;
+    const newDescription = description || SORT_DEFAULT_DESCRIPTION;
+
+    if (target) {
+      if (plan.intoTarget.length > 0) {
+        await writeGrowingPrefix({
+          ids: [...existingIds, ...plan.intoTarget],
+          floor: existingIds.length,
+          batchSize: 100,
+          write: (prefix) => {
+            writeAttempted = true;
+            return soundcloudClient.addTracksToPlaylist(req.accessToken, req.refreshToken, playlistId, prefix);
+          },
+        });
+      }
+      filed.push(...plan.alreadyPresent, ...plan.intoTarget);
+      playlists.push({
+        id: playlistId,
+        title: baseTitle,
+        permalink_url: target.permalink_url ?? null,
+        trackCount: plan.intoTarget.length,
+        created: false,
+      });
+    } else {
+      writeAttempted = true;
+      const created = await createPlaylistFromTrackIds(
+        req.accessToken, req.refreshToken, plan.intoTarget, baseTitle, newDescription,
+      );
+      filed.push(...plan.intoTarget);
+      playlists.push({
+        id: created.id,
+        title: baseTitle,
+        permalink_url: created.permalink_url ?? null,
+        trackCount: plan.intoTarget.length,
+        created: true,
+      });
+    }
+
+    for (let i = 0; i < plan.overflowChunks.length; i++) {
+      await sleep(SC_PLAYLIST_PACING_MS);
+      const chunk = plan.overflowChunks[i];
+      const overflowTitle = sortOverflowTitle(baseTitle, i);
+      writeAttempted = true;
+      const created = await createPlaylistFromTrackIds(
+        req.accessToken, req.refreshToken, chunk, overflowTitle,
+        description || `Overflow from "${baseTitle}" (500-track limit)`,
+      );
+      filed.push(...chunk);
+      playlists.push({ id: created.id, title: overflowTitle, permalink_url: created.permalink_url ?? null, trackCount: chunk.length, created: true });
+    }
+
+    const added = playlists.reduce((sum, p) => sum + p.trackCount, 0);
+    invalidatePlaylistState(req.user.id);
+    logOperation({
+      req,
+      action: 'sort-likes-apply',
+      itemCount: playlists.length,
+      trackCount: added,
+      status: 'success',
+      durationMs: elapsed(),
+      playlistIds: playlists.map((p) => p.id),
+      trackIds: filed,
+      metadata: { newPlaylist: !target, alreadyPresent: plan.alreadyPresent.length, overflow: plan.overflowChunks.length },
+    });
+    res.json({ playlists, added, alreadyPresent: plan.alreadyPresent.length, filedTrackIds: filed });
+  } catch (error) {
+    if (writeAttempted) invalidatePlaylistState(req.user.id);
+    logger.error('Sort apply error:', safeError(error));
+    logOperation({
+      req,
+      action: 'sort-likes-apply',
+      status: 'error',
+      durationMs: elapsed(),
+      playlistIds: playlists.map((p) => p.id),
+      trackIds: filed.length ? filed : undefined,
+      errorCode: error?.code || error?.name || 'SORT_APPLY_FAILED',
+      errorMessage: safeError(error).message,
+    });
+    if (error instanceof PlaylistReadIncompleteError) {
+      return res.status(409).json({ code: 'PLAYLIST_READ_INCOMPLETE', error: error.message });
+    }
+    if (error instanceof PlaylistTooLargeError) {
+      return res.status(409).json({ code: 'PLAYLIST_TOO_LARGE', error: error.message });
+    }
+    const partial = error?.partialPlaylist;
+    if (playlists.length > 0 || partial) {
+      return res.status(502).json({
+        code: 'PARTIAL_APPLY',
+        error: partial
+          ? `SoundCloud stopped partway through. "${partial.title}" was created with the first ${partial.tracksWritten} tracks — check it before trying again.`
+          : 'SoundCloud stopped partway through. The playlists listed were finished; the rest were not.',
+        playlists,
+        partialPlaylist: partial ?? null,
+        filedTrackIds: filed,
+      });
+    }
+    const mapped = scErrorResponse(error, {
+      writeAttempted,
+      notFound: error?.scPlaylistId != null && !writeAttempted
+        ? {
+          status: 409,
+          playlistId: error.scPlaylistId,
+          error: 'That playlist no longer exists on SoundCloud. Nothing was changed.',
+        }
+        : null,
+    });
+    if (mapped) return res.status(mapped.status).json(mapped.body);
+    res.status(500).json({ error: 'Failed to add the tracks' });
+  }
+});
+
+/**
+ * POST /api/sort/unlike — Sort Likes: unlike tracks that were filed.
+ *
+ * ≤100 per call, sequential, paced with SC_BULK_PACING_MS like bulk-unlike.
+ * Unlike bulk-unlike it stops at the first 429 that survives scRequest's own
+ * retries and returns the untried tracks as `skipped` with `rateLimited`, so
+ * the client stops too instead of spending ~4.6 s per doomed call. It also
+ * stops when the client disconnects. The client only ever sends ids the
+ * server reported as filed (`filedTrackIds` from /sort/apply).
+ */
+router.post('/sort/unlike', authenticateUser, adminAuth, validateSortUnlike, sortCommitLimiter, async (req, res) => {
+  const userId = req.user.id;
+  const elapsed = startOperationTimer();
+  let clientDisconnected = false;
+  res.on('close', () => {
+    if (!res.writableEnded) clientDisconnected = true;
+  });
+  try {
+    const trackIds = [...new Set(req.body.trackIds)];
+    const results = [];
+    let rateLimited = false;
+    // Kept for the server log; each result carries fixed text only.
+    let firstError;
+    let anyFailed = false;
+    for (let i = 0; i < trackIds.length; i++) {
+      const trackId = trackIds[i];
+      if (rateLimited || clientDisconnected) {
+        results.push({ trackId, status: 'skipped' });
+        continue;
+      }
+      try {
+        await soundcloudClient.unlikeTrack(req.accessToken, req.refreshToken, trackId);
+        results.push({ trackId, status: 'ok' });
+      } catch (err) {
+        if (!anyFailed) firstError = err;
+        anyFailed = true;
+        results.push({ trackId, status: 'error', error: scItemErrorText(err, 'Unlike failed') });
+        if (scErrorStatus(err) === 429) {
+          rateLimited = true;
+          continue;
+        }
+      }
+      if (i < trackIds.length - 1) await sleep(SC_BULK_PACING_MS);
+    }
+
+    const removed = results.filter((r) => r.status === 'ok').map((r) => r.trackId);
+    if (!clientDisconnected) res.json({ results, rateLimited });
+    const failed = results.filter((r) => r.status === 'error').length;
+    logOperation({
+      userId,
+      action: 'sort-likes-unlike',
+      trackCount: removed.length,
+      itemCount: results.length,
+      status: failed > 0 && removed.length === 0 ? 'error' : 'success',
+      durationMs: elapsed(),
+      clientInfo: extractClientInfo(req),
+      trackIds: removed,
+      errorCode: failed > 0 && removed.length === 0 ? (rateLimited ? 'RATE_LIMITED' : 'ALL_ITEMS_FAILED') : undefined,
+      metadata: { total: results.length, removed: removed.length, failed, ...(rateLimited && { rateLimited: true }) },
+    });
+    const cachedLikes = requestCache.get('likes', userId, 'default');
+    if (Array.isArray(cachedLikes?.collection)) {
+      const processed = new Set(removed);
+      harvestTracks(cachedLikes.collection.filter((t) => t && processed.has(t.id)));
+    }
+    invalidateUserCollections(userId, ['likes']);
+    if (anyFailed) logFailure('Sort unlike: items failed', { failed }, { first: firstError });
+  } catch (error) {
+    logger.error('Sort unlike error:', safeError(error));
+    invalidateUserCollections(userId, ['likes']);
+    if (!res.headersSent) res.status(500).json({ error: 'Unlike failed' });
+  }
+});
+
+/**
+ * GET /api/tracks/:id/stream — a playable CDN link for the Sort Likes
+ * preview player (option B). See soundcloudClient.getStreamLink for the
+ * format order and the host checks. The link is signed and short-lived, so
+ * the client asks for it just before playing, never ahead of time.
+ * Per-user trackStreamLimiter (600/hour): sorting is listening.
+ */
+router.get('/tracks/:id/stream', authenticateUser, adminAuth, validateTrackStream, trackStreamLimiter, instrumentRead('track-stream'), async (req, res) => {
+  try {
+    const link = await soundcloudClient.getStreamLink(req.accessToken, req.refreshToken, req.params.id);
+    res.set('Cache-Control', 'no-store');
+    res.json(link);
+  } catch (error) {
+    if (error?.code === 'NO_STREAM') {
+      return res.status(404).json({ code: 'NO_STREAM', error: 'SoundCloud has no playable stream for this track.' });
+    }
+    if (error?.code === 'STREAM_HOST') {
+      logger.warn('Track stream refused: unexpected host');
+      return res.status(502).json({ code: 'STREAM_HOST', error: 'SoundCloud answered with a stream we do not play. Try the embed player.' });
+    }
+    logger.error('Track stream error:', safeError(error));
+    const mapped = scErrorResponse(error, { writeAttempted: false });
+    if (mapped) return res.status(mapped.status).json(mapped.body);
+    res.status(500).json({ error: 'Failed to get a stream for this track' });
+  }
+});
+
+/**
  * DELETE /api/playlists/:id
  * Delete a user-owned playlist via the SoundCloud API
  */
@@ -3386,18 +3816,26 @@ router.post('/resolve/batch', authenticateUser, heavyOperationRateLimiter, valid
         return { result: { url: rawUrl, status: 'error', error: 'Invalid SoundCloud URL' }, index };
       }
 
-      // Check cache first
+      // Check cache first. Entries are { v1, v2 }, both built from the raw
+      // resource when it was cached (see resolve-cache.js); v2 cannot be
+      // rebuilt from v1, which carries `type`, not `kind`.
       const cached = getCachedResolve(url);
       if (cached) {
-        const cachedData = useV2 ? (normalizeResourceV2(cached) || cached) : cached;
-        return { result: { url: rawUrl, status: 'ok', data: cachedData }, index, resource: cached };
+        const cachedData = useV2 ? (cached.v2 || cached.v1) : cached.v1;
+        return { result: { url: rawUrl, status: 'ok', data: cachedData }, index, resource: cached.v1 };
       }
 
+      // What the attempt with the user's token threw, if it threw. It picks
+      // the phrase when the public retry fails too, and the run's log lines
+      // describe it: as `failure.first` on a link that failed, as `covered`
+      // on one the public retry resolved.
+      let authFailure = null;
       try {
         let resource;
         try {
           resource = await soundcloudClient.resolveAny(req.accessToken, req.refreshToken, url);
         } catch (authErr) {
+          authFailure = { error: authErr };
           // Only retry publicly when a public resolve could plausibly succeed.
           // Retrying on a 429 or a timeout doubles the cost of exactly the
           // situation that produced the failure.
@@ -3408,24 +3846,46 @@ router.post('/resolve/batch', authenticateUser, heavyOperationRateLimiter, valid
         if (normalizedV1) {
           if (normalizedV1.type === 'track') harvestTracks([resource]);
           else if (normalizedV1.type === 'playlist') harvestPlaylists([resource]);
-          setCachedResolve(url, normalizedV1);
-          const payload = useV2 ? normalizeResourceV2(resource) : normalizedV1;
-          return { result: { url: rawUrl, status: 'ok', data: payload }, index, resource: normalizedV1 };
+          const normalizedV2 = normalizeResourceV2(resource);
+          // Shared, URL-keyed cache: public resources and user profiles only.
+          if (isShareableResolve(resource)) {
+            setCachedResolve(url, { v1: normalizedV1, v2: normalizedV2 });
+          }
+          const payload = useV2 ? normalizedV2 : normalizedV1;
+          return { result: { url: rawUrl, status: 'ok', data: payload }, index, resource: normalizedV1, covered: authFailure };
         }
-        return { result: { url: rawUrl, status: 'error', error: 'Could not parse resource' }, index };
+        return {
+          result: { url: rawUrl, status: 'error', error: 'Could not parse resource' },
+          index,
+          failure: authFailure ? { first: authFailure.error, public: null } : undefined,
+        };
       } catch (err) {
-        return { result: { url: rawUrl, status: 'error', error: err.message || 'Resolve failed' }, index };
+        // `err` is the public attempt's failure when one was made and it is
+        // not the error just caught above; otherwise it is the only failure.
+        const firstErr = authFailure ? authFailure.error : err;
+        const publicErr = authFailure && err !== authFailure.error ? { error: err } : null;
+        return {
+          // Fixed text, chosen from the first failure (see batchResolveErrorText).
+          result: { url: rawUrl, status: 'error', error: batchResolveErrorText(firstErr, publicErr?.error) },
+          index,
+          // For the operation log, unchanged: the message of the last error.
+          rawError: rawErrorMessage(err, 'Resolve failed'),
+          failure: { first: firstErr, public: publicErr },
+        };
       }
     });
 
     // mapWithConcurrency preserves input order, so results and the harvest list
     // come out in request order regardless of which resolve finished first.
+    let firstErrorMessage;
     for (const entry of settled) {
+      if (entry.result.status === 'error') firstErrorMessage ??= entry.rawError ?? entry.result.error;
       if (entry.resource) resolvedResources.push(entry.resource);
       results.push(useV2 ? { ...entry.result, index: entry.index } : entry.result);
     }
 
     const failures = results.filter(r => r.status === 'error').length;
+
     const resolvedTrackIds = resolvedResources
       .filter(r => r?.type === 'track' && r.id != null)
       .map(r => r.id);
@@ -3456,12 +3916,40 @@ router.post('/resolve/batch', authenticateUser, heavyOperationRateLimiter, valid
       trackIds: resolvedTrackIds,
       playlistIds: resolvedPlaylistIds,
       errorCode: failures > 0 && failures === results.length ? 'ALL_ITEMS_FAILED' : undefined,
-      errorMessage: failures > 0 && failures === results.length ? results.find(r => r.status === 'error')?.error : undefined,
+      errorMessage: failures > 0 && failures === results.length ? firstErrorMessage : undefined,
       metadata: { total: results.length, succeeded: results.length - failures, failed: failures },
     });
+
+    // Last, and unable to throw. Neither line carries a link or any text a
+    // thrower wrote (see safeErrorBrief).
+    if (failures > 0) {
+      // The first failed link on which something was thrown, with what each
+      // of its attempts threw. A link whose resource could not be parsed may
+      // have thrown nothing, so a run of only those has the counts alone.
+      const firstThrown = settled.find((entry) => entry.failure)?.failure;
+      const errors = {};
+      if (firstThrown) {
+        errors.first = firstThrown.first;
+        if (firstThrown.public) errors.firstPublic = firstThrown.public.error;
+      }
+      logFailure('Batch resolve: links failed', { failed: failures, total: results.length }, errors);
+    }
+    // Links that resolved, but only publicly, after the signed-in attempt
+    // failed with no HTTP status. A 401, 403 or 404 there is the ordinary
+    // reason for the retry; no status means a token refresh, the database or
+    // the network, which nothing else reports once the link has resolved.
+    const covered = settled.filter((entry) => entry.covered && resolveFailureStatus(entry.covered.error) === null);
+    if (covered.length > 0) {
+      logFailure(
+        'Batch resolve: public retry covered a failed signed-in attempt',
+        { covered: covered.length, total: results.length },
+        { first: covered[0].covered.error },
+      );
+    }
   } catch (error) {
     logger.error('Batch resolve error:', safeError(error));
-    res.status(500).json({ error: 'Batch resolve failed' });
+    // The response may be out already: the bookkeeping runs after it.
+    if (!res.headersSent) res.status(500).json({ error: 'Batch resolve failed' });
   }
 });
 
@@ -3513,59 +4001,78 @@ router.get('/activities', authenticateUser, instrumentRead('activities'), valida
   }
 });
 
+/** One bulk unlike per user at a time (see server/lib/bulk-write.js). */
+const bulkUnlikeLock = createUserRunLock();
+
 /**
  * POST /api/likes/tracks/bulk-unlike
- * Unlike multiple tracks at once
+ * Unlike up to 100 tracks. Sequential and paced; stops at the first exhausted
+ * 429 and treats a 404 as already unliked (runBulkDelete in lib/bulk-write.js).
  */
 router.post('/likes/tracks/bulk-unlike', authenticateUser, heavyOperationRateLimiter, validateBulkUnlike, async (req, res) => {
+  const userId = req.user.id;
+  if (!bulkUnlikeLock.tryAcquire(userId)) {
+    return res.status(409).json({ error: 'An unlike is already running for your account. Wait for it to finish.' });
+  }
+  let clientDisconnected = false;
+  res.on('close', () => {
+    if (!res.writableEnded) clientDisconnected = true;
+  });
+
   const elapsed = startOperationTimer();
   try {
     const { trackIds } = req.body;
-    const results = [];
+    const { results, rateLimited, aborted, firstError, firstErrorMessage } = await runBulkDelete({
+      ids: trackIds,
+      idKey: 'trackId',
+      write: (trackId) => soundcloudClient.unlikeTrack(req.accessToken, req.refreshToken, trackId),
+      failLabel: 'Unlike failed',
+      isAborted: () => clientDisconnected,
+    });
 
-    // Process sequentially to avoid SoundCloud rate limits
-    for (const trackId of trackIds) {
-      try {
-        await soundcloudClient.unlikeTrack(req.accessToken, req.refreshToken, trackId);
-        results.push({ trackId, status: 'ok' });
-      } catch (err) {
-        results.push({ trackId, status: 'error', error: err.message || 'Unlike failed' });
-      }
-      // Paced like the other bulk loops: an unpaced 100-item DELETE run was
-      // the most 429-prone path in the app.
-      await sleep(SC_BULK_PACING_MS);
-    }
-
-    res.json({ results });
-    const succeeded = results.filter(r => r.status === 'ok').length;
-    const failed = results.filter(r => r.status !== 'ok').length;
+    if (!clientDisconnected) res.json({ results, rateLimited });
+    const { succeeded, failed, skipped, alreadyGone } = summarizeBulk(results);
+    const allFailed = failed > 0 && succeeded === 0;
+    const unlikedIds = results.filter(r => r.status === 'ok' && !r.alreadyGone).map(r => r.trackId);
     logOperation({
-      userId: req.user.id,
+      userId,
       action: 'bulk-unlike',
-      trackCount: succeeded,
+      trackCount: unlikedIds.length,
       itemCount: results.length,
-      status: failed > 0 && succeeded === 0 ? 'error' : 'success',
+      status: allFailed ? 'error' : 'success',
       durationMs: elapsed(),
       clientInfo: extractClientInfo(req),
-      trackIds: results.filter(r => r.status === 'ok').map(r => r.trackId),
-      errorCode: failed > 0 && succeeded === 0 ? 'ALL_ITEMS_FAILED' : undefined,
-      errorMessage: failed > 0 && succeeded === 0 ? results.find(r => r.status === 'error')?.error : undefined,
-      metadata: { total: results.length, succeeded, failed },
+      trackIds: unlikedIds,
+      errorCode: allFailed ? (rateLimited ? 'RATE_LIMITED' : 'ALL_ITEMS_FAILED') : undefined,
+      errorMessage: allFailed ? firstErrorMessage : undefined,
+      metadata: {
+        total: results.length,
+        succeeded,
+        failed,
+        ...(skipped > 0 && { skipped }),
+        ...(alreadyGone > 0 && { alreadyGone }),
+        ...(rateLimited && { rateLimited: true }),
+        ...(aborted && { clientDisconnected: true }),
+      },
     });
     // Invalidate AFTER identity is captured — the likes cache holds the full
     // track objects harvesting needs. Same tick as res.json, so no stale reads.
-    const cachedLikes = requestCache.get('likes', req.user.id, 'default');
+    const cachedLikes = requestCache.get('likes', userId, 'default');
     if (Array.isArray(cachedLikes?.collection)) {
       const processed = new Set(trackIds);
       harvestTracks(cachedLikes.collection.filter(t => t && processed.has(t.id)));
     }
-    invalidateUserCollections(req.user.id, ['likes']);
+    invalidateUserCollections(userId, ['likes']);
     // Cold-cache IDs still get names via enrichment (no-ops when already known)
     piggybackEnrichment(trackIds, req.accessToken, req.refreshToken);
+    // Last, and unable to throw. The response carries fixed text and the
+    // operation log a message only when no item succeeded, so this line is
+    // what a partly failed run leaves behind.
+    if (failed > 0) logFailure('Bulk unlike: items failed', { failed }, { first: firstError });
   } catch (error) {
     logger.error('Bulk unlike error:', safeError(error));
     logOperation({
-      userId: req.user.id,
+      userId,
       action: 'bulk-unlike',
       status: 'error',
       durationMs: elapsed(),
@@ -3574,7 +4081,9 @@ router.post('/likes/tracks/bulk-unlike', authenticateUser, heavyOperationRateLim
       errorCode: error.name || 'BULK_UNLIKE_FAILED',
       errorMessage: safeError(error).message,
     });
-    res.status(500).json({ error: 'Bulk unlike failed' });
+    if (!res.headersSent) res.status(500).json({ error: 'Bulk unlike failed' });
+  } finally {
+    bulkUnlikeLock.release(userId);
   }
 });
 
@@ -3614,6 +4123,11 @@ router.post('/likes/tracks/bulk-like', authenticateUser, heavyOperationRateLimit
     const { trackIds } = req.body;
     const results = [];
     let rateLimited = false;
+    // What the first failed like threw, for the server log and (its message,
+    // when no item succeeded) the operation log. Each result carries fixed
+    // text (scItemErrorText).
+    let firstError;
+    let anyFailed = false;
 
     // Process sequentially to avoid SoundCloud rate limits.
     // NOTE: likeTrack is id-first (accessToken/refreshToken follow) — the
@@ -3627,8 +4141,10 @@ router.post('/likes/tracks/bulk-like', authenticateUser, heavyOperationRateLimit
         await soundcloudClient.likeTrack(trackId, req.accessToken, req.refreshToken);
         results.push({ trackId, status: 'ok' });
       } catch (err) {
-        results.push({ trackId, status: 'error', error: err.message || 'Like failed' });
-        if (err.status === 429) {
+        if (!anyFailed) firstError = err;
+        anyFailed = true;
+        results.push({ trackId, status: 'error', error: scItemErrorText(err, 'Like failed') });
+        if (scErrorStatus(err) === 429) {
           rateLimited = true;
           continue;
         }
@@ -3651,7 +4167,7 @@ router.post('/likes/tracks/bulk-like', authenticateUser, heavyOperationRateLimit
       clientInfo: extractClientInfo(req),
       trackIds: results.filter(r => r.status === 'ok').map(r => r.trackId),
       errorCode: allFailed ? (rateLimited ? 'RATE_LIMITED' : 'ALL_ITEMS_FAILED') : undefined,
-      errorMessage: allFailed ? results.find(r => r.status === 'error')?.error : undefined,
+      errorMessage: allFailed ? rawErrorMessage(firstError, 'Like failed') : undefined,
       metadata: {
         total: results.length,
         succeeded,
@@ -3668,6 +4184,7 @@ router.post('/likes/tracks/bulk-like', authenticateUser, heavyOperationRateLimit
     }
     invalidateUserCollections(userId, ['likes']);
     piggybackEnrichment(trackIds, req.accessToken, req.refreshToken);
+    if (failed > 0) logFailure('Bulk like: items failed', { failed }, { first: firstError });
   } catch (error) {
     logger.error('Bulk like error:', safeError(error));
     logOperation({
@@ -3714,49 +4231,65 @@ router.get('/followings', authenticateUser, instrumentRead('followings'), async 
   }
 });
 
+/** One bulk unfollow per user at a time (see server/lib/bulk-write.js). */
+const bulkUnfollowLock = createUserRunLock();
+
 /**
  * POST /api/followings/bulk-unfollow
- * Unfollow multiple users at once
+ * Unfollow up to 100 users. Same loop as bulk unlike: stops at the first
+ * exhausted 429, and a 404 means the follow is already gone.
  */
 router.post('/followings/bulk-unfollow', authenticateUser, heavyOperationRateLimiter, validateBulkUnfollow, async (req, res) => {
+  const ownerId = req.user.id;
+  if (!bulkUnfollowLock.tryAcquire(ownerId)) {
+    return res.status(409).json({ error: 'An unfollow is already running for your account. Wait for it to finish.' });
+  }
+  let clientDisconnected = false;
+  res.on('close', () => {
+    if (!res.writableEnded) clientDisconnected = true;
+  });
+
   const elapsed = startOperationTimer();
   try {
     const { userIds } = req.body;
-    const results = [];
+    const { results, rateLimited, aborted, firstError, firstErrorMessage } = await runBulkDelete({
+      ids: userIds,
+      idKey: 'userId',
+      write: (userId) => soundcloudClient.unfollowUser(req.accessToken, req.refreshToken, userId),
+      failLabel: 'Unfollow failed',
+      isAborted: () => clientDisconnected,
+    });
 
-    // Process sequentially to avoid SoundCloud rate limits
-    for (const userId of userIds) {
-      try {
-        await soundcloudClient.unfollowUser(req.accessToken, req.refreshToken, userId);
-        results.push({ userId, status: 'ok' });
-      } catch (err) {
-        results.push({ userId, status: 'error', error: err.message || 'Unfollow failed' });
-      }
-      // Paced like the other bulk loops: an unpaced 100-item DELETE run was
-      // the most 429-prone path in the app.
-      await sleep(SC_BULK_PACING_MS);
-    }
-
-    res.json({ results });
-    const succeeded = results.filter(r => r.status === 'ok').length;
-    const failed = results.filter(r => r.status !== 'ok').length;
+    if (!clientDisconnected) res.json({ results, rateLimited });
+    const { succeeded, failed, skipped, alreadyGone } = summarizeBulk(results);
+    const allFailed = failed > 0 && succeeded === 0;
+    const unfollowedIds = results.filter(r => r.status === 'ok' && !r.alreadyGone).map(r => r.userId);
     logOperation({
-      userId: req.user.id,
+      userId: ownerId,
       action: 'bulk-unfollow',
-      itemCount: succeeded,
-      status: failed > 0 && succeeded === 0 ? 'error' : 'success',
+      itemCount: unfollowedIds.length,
+      status: allFailed ? 'error' : 'success',
       durationMs: elapsed(),
       clientInfo: extractClientInfo(req),
-      targetUserIds: results.filter(r => r.status === 'ok').map(r => r.userId),
-      errorCode: failed > 0 && succeeded === 0 ? 'ALL_ITEMS_FAILED' : undefined,
-      errorMessage: failed > 0 && succeeded === 0 ? results.find(r => r.status === 'error')?.error : undefined,
-      metadata: { total: results.length, succeeded, failed },
+      targetUserIds: unfollowedIds,
+      errorCode: allFailed ? (rateLimited ? 'RATE_LIMITED' : 'ALL_ITEMS_FAILED') : undefined,
+      errorMessage: allFailed ? firstErrorMessage : undefined,
+      metadata: {
+        total: results.length,
+        succeeded,
+        failed,
+        ...(skipped > 0 && { skipped }),
+        ...(alreadyGone > 0 && { alreadyGone }),
+        ...(rateLimited && { rateLimited: true }),
+        ...(aborted && { clientDisconnected: true }),
+      },
     });
-    invalidateUserCollections(req.user.id, ['followings']);
+    invalidateUserCollections(ownerId, ['followings']);
+    if (failed > 0) logFailure('Bulk unfollow: items failed', { failed }, { first: firstError });
   } catch (error) {
     logger.error('Bulk unfollow error:', safeError(error));
     logOperation({
-      userId: req.user.id,
+      userId: ownerId,
       action: 'bulk-unfollow',
       status: 'error',
       durationMs: elapsed(),
@@ -3765,7 +4298,9 @@ router.post('/followings/bulk-unfollow', authenticateUser, heavyOperationRateLim
       errorCode: error.name || 'BULK_UNFOLLOW_FAILED',
       errorMessage: safeError(error).message,
     });
-    res.status(500).json({ error: 'Bulk unfollow failed' });
+    if (!res.headersSent) res.status(500).json({ error: 'Bulk unfollow failed' });
+  } finally {
+    bulkUnfollowLock.release(ownerId);
   }
 });
 
@@ -3852,6 +4387,9 @@ router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter,
   try {
     const { items } = req.body;
     const results = [];
+    // What the first failed removal threw: see bulk-like.
+    let firstError;
+    let anyFailed = false;
 
     // Process sequentially to avoid SoundCloud rate limits
     for (const item of items) {
@@ -3859,7 +4397,9 @@ router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter,
         await soundcloudClient.deleteRepost(req.accessToken, req.refreshToken, item.id, item.resourceType);
         results.push({ id: item.id, resourceType: item.resourceType, status: 'ok' });
       } catch (err) {
-        results.push({ id: item.id, resourceType: item.resourceType, status: 'error', error: err.message || 'Remove failed' });
+        if (!anyFailed) firstError = err;
+        anyFailed = true;
+        results.push({ id: item.id, resourceType: item.resourceType, status: 'error', error: scItemErrorText(err, 'Remove failed') });
       }
       // Paced like the other bulk loops: an unpaced 100-item DELETE run was
       // the most 429-prone path in the app.
@@ -3877,7 +4417,7 @@ router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter,
       trackIds: results.filter(r => r.status === 'ok' && r.resourceType === 'track').map(r => r.id),
       playlistIds: results.filter(r => r.status === 'ok' && r.resourceType === 'playlist').map(r => r.id),
       errorCode: failed > 0 && succeeded === 0 ? 'ALL_ITEMS_FAILED' : undefined,
-      errorMessage: failed > 0 && succeeded === 0 ? results.find(r => r.status === 'error')?.error : undefined,
+      errorMessage: failed > 0 && succeeded === 0 ? rawErrorMessage(firstError, 'Remove failed') : undefined,
       metadata: { total: results.length, succeeded, failed },
     });
     const cachedReposts = requestCache.get('reposts', req.user.id, 'default');
@@ -3893,6 +4433,7 @@ router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter,
     }
     invalidateUserCollections(req.user.id, ['reposts']);
     piggybackEnrichment(items.filter(i => i.resourceType === 'track').map(i => i.id), req.accessToken, req.refreshToken);
+    if (failed > 0) logFailure('Repost removal: items failed', { failed }, { first: firstError });
   } catch (error) {
     logger.error('Bulk unrepost error:', safeError(error));
     logOperation({
@@ -3905,7 +4446,8 @@ router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter,
       errorCode: error.name || 'BULK_UNREPOST_FAILED',
       errorMessage: safeError(error).message,
     });
-    res.status(500).json({ error: 'Bulk unrepost failed' });
+    // The response may be out already: the bookkeeping runs after it.
+    if (!res.headersSent) res.status(500).json({ error: 'Bulk unrepost failed' });
   }
 });
 

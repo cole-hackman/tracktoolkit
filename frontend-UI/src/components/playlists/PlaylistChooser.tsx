@@ -8,6 +8,7 @@ import {
   type PickerPlaylist,
   type PlaylistDisabledReasons,
 } from "./PlaylistPicker";
+import { PlaylistCover } from "@/components/playlists/PlaylistCover";
 
 export interface PlaylistChooserProps<P extends PickerPlaylist> {
   /** Visible label above the trigger ("Target playlist"). */
@@ -96,15 +97,7 @@ export function PlaylistChooser<P extends PickerPlaylist>({
         >
           {value ? (
             <>
-              <img
-                src={value.coverUrl || value.artwork_url || "/brand/icon-192.png"}
-                alt=""
-                width={40}
-                height={40}
-                loading="lazy"
-                decoding="async"
-                className="h-10 w-10 shrink-0 rounded-lg object-cover"
-              />
+              <PlaylistCover playlist={value} size={40} className="h-10 w-10 rounded-lg" />
               <span id={valueId} className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-foreground">{value.title}</span>
                 {typeof value.track_count === "number" ? (

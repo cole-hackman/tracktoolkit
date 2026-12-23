@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { tokenRows } from './helpers/token-rows.js';
 import { Response } from 'node-fetch';
 
 /**
@@ -22,14 +23,17 @@ import { Response } from 'node-fetch';
 const growthActionFindMany = jest.fn();
 const growthActionUpdate = jest.fn().mockResolvedValue({});
 const userFindUnique = jest.fn();
+// Every write that lands on the token row, as `{ where: { userId }, data }`.
 const tokenUpdate = jest.fn().mockResolvedValue({});
-const tokenFindUnique = jest.fn().mockResolvedValue(null);
+process.env.ENCRYPTION_KEY ||= 'x'.repeat(32);
+const { encrypt: encryptForRows } = await import('../server/lib/crypto.js');
+const rows = tokenRows({ encrypt: encryptForRows, key: process.env.ENCRYPTION_KEY, onWrite: (args) => tokenUpdate(args) });
 
 jest.unstable_mockModule('../server/lib/prisma.js', () => ({
   default: {
     growthAction: { findMany: growthActionFindMany, update: growthActionUpdate },
     user: { findUnique: userFindUnique },
-    token: { update: tokenUpdate, findUnique: tokenFindUnique },
+    token: rows.token,
   },
 }));
 // The scheduler paces itself between users; one user per test, but keep the
@@ -42,7 +46,7 @@ jest.unstable_mockModule('../server/lib/pacing.js', () => ({
 const { encrypt } = await import('../server/lib/crypto.js');
 const { soundcloudClient, clearRecentRotations } =
   await import('../server/lib/soundcloud-client.js');
-const { runScheduledFollowbackChecks } = await import('../server/lib/growth-scheduler.js');
+const { runScheduledFollowbackChecks, startGrowthScheduler } = await import('../server/lib/growth-scheduler.js');
 
 const KEY = process.env.ENCRYPTION_KEY;
 const ORIGINAL_FETCH = global.fetch;
@@ -75,6 +79,8 @@ beforeEach(() => {
   ]);
   growthActionUpdate.mockClear();
   tokenUpdate.mockClear();
+  rows.clear();
+  rows.hold('user-1', 'good-refresh');
   userFindUnique.mockReset().mockResolvedValue({
     id: 'user-1',
     tokens: [{
@@ -146,5 +152,24 @@ describe('the scheduled follow-back check refreshes inside a token context', () 
     expect(result).toEqual({ usersChecked: 0, actionsChecked: 0 });
     expect(sc.oauthCalls).toBe(0);
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('startGrowthScheduler', () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { process.env.NODE_ENV = originalNodeEnv; jest.clearAllTimers(); jest.useRealTimers(); });
+
+  test.each(['development', 'test', ''])('NODE_ENV=%p schedules nothing', (nodeEnv) => {
+    process.env.NODE_ENV = nodeEnv;
+    expect(startGrowthScheduler(soundcloudClient)).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('production schedules the daily check', () => {
+    process.env.NODE_ENV = 'production';
+    const interval = startGrowthScheduler(soundcloudClient);
+    expect(interval).not.toBeNull();
+    clearInterval(interval);
   });
 });

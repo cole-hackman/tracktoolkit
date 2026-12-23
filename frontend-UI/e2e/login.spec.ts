@@ -29,16 +29,18 @@ test("the logo and tagline stack above the button on a phone", async ({ page }, 
   expect(tagline!.y + tagline!.height).toBeLessThan(button!.y);
 });
 
-test("on a phone the button is on screen and in the lower half", async ({ page }, testInfo) => {
+test("on a phone the pitch and the sign-in sit together, button on screen", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "desktop", "side by side at 1280");
 
   const button = page.getByRole("button", { name: "Continue with SoundCloud" });
   await expect(button).toBeInViewport({ ratio: 1 });
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
 
-  const box = await button.boundingBox();
-  const viewport = page.viewportSize()!;
-  expect(box!.y).toBeGreaterThan(viewport.height / 2);
-  expect(box!.height).toBeGreaterThanOrEqual(48);
+  // The sign-in used to be pinned to the bottom of the screen, which left a
+  // gap of a third of the screen under the tagline.
+  const tagline = await page.getByText("Merge playlists, clean up likes").boundingBox();
+  const heading = await page.getByRole("heading", { name: "Connect your account" }).boundingBox();
+  expect(heading!.y - (tagline!.y + tagline!.height)).toBeLessThanOrEqual(96);
 });
 
 test("the button and consent text are side by side with the tagline on desktop", async ({

@@ -4,7 +4,8 @@
  *
  * KEEP IN SYNC with server/lib/genres.js (slug + label, same order);
  * tests/genre-list-parity.test.js parses this file and fails on drift. The
- * server also holds match aliases, which the client does not need.
+ * options are the families of the server's genre taxonomy; what counts as a
+ * match is decided there (server/lib/genre-canon.js).
  */
 export interface GenreFocusOption {
   slug: string;
@@ -27,9 +28,27 @@ export const GENRE_FOCUS_OPTIONS: GenreFocusOption[] = [
   { slug: "r-b-soul", label: "R&B / Soul" },
   { slug: "metal", label: "Metal" },
   { slug: "folk", label: "Folk" },
+  { slug: "uk-garage", label: "UK garage" },
+  { slug: "hard-dance", label: "Hard dance" },
+  { slug: "breaks", label: "Breaks" },
+  { slug: "rock", label: "Rock" },
+  { slug: "country", label: "Country" },
+  { slug: "reggae", label: "Reggae" },
+  { slug: "latin", label: "Latin" },
+  { slug: "afro", label: "Afro" },
+  { slug: "disco-funk", label: "Disco / Funk" },
+  { slug: "world", label: "World" },
+  { slug: "soundtrack", label: "Soundtrack" },
+  { slug: "religious", label: "Religious" },
+  { slug: "spoken-word", label: "Spoken word" },
 ];
 
-export const COMMON_GENRES: string[] = GENRE_FOCUS_OPTIONS.map((o) => o.slug);
+/**
+ * Suggestion chips on the genre-search page: the first 15 options. Kept at
+ * 15 so the growth tool's longer list does not crowd that page.
+ */
+const COMMON_GENRE_COUNT = 15;
+export const COMMON_GENRES: string[] = GENRE_FOCUS_OPTIONS.slice(0, COMMON_GENRE_COUNT).map((o) => o.slug);
 
 export function genreLabel(slug: string): string {
   return GENRE_FOCUS_OPTIONS.find((o) => o.slug === slug)?.label ?? slug;

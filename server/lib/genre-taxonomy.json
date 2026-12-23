@@ -1,0 +1,2167 @@
+{
+ "version": 1,
+ "genres": [
+  {
+   "slug": "house",
+   "label": "House",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "deep-house",
+   "label": "Deep House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "tech-house",
+   "label": "Tech House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "progressive-house",
+   "label": "Progressive House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "afro-house",
+   "label": "Afro House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "melodic-house",
+   "label": "Melodic House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "bass-house",
+   "label": "Bass House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "future-house",
+   "label": "Future House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "electro-house",
+   "label": "Electro House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "big-room",
+   "label": "Big Room",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "tropical-house",
+   "label": "Tropical House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "minimal-deep-tech",
+   "label": "Minimal / Deep Tech",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "funky-house",
+   "label": "Funky House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "soulful-house",
+   "label": "Soulful House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "organic-house",
+   "label": "Organic House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "acid-house",
+   "label": "Acid House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "slap-house",
+   "label": "Slap House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "french-house",
+   "label": "French House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "piano-house",
+   "label": "Piano House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "latin-house",
+   "label": "Latin House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "tribal-house",
+   "label": "Tribal House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "garage-house",
+   "label": "Garage House",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "melbourne-bounce",
+   "label": "Melbourne Bounce",
+   "parent": "house",
+   "umbrella": false
+  },
+  {
+   "slug": "techno",
+   "label": "Techno",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "hard-techno",
+   "label": "Hard Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "neo-rave",
+   "label": "Neo Rave",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "melodic-techno",
+   "label": "Melodic Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "minimal-techno",
+   "label": "Minimal Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "industrial-techno",
+   "label": "Industrial Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "acid-techno",
+   "label": "Acid Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "peak-time-techno",
+   "label": "Peak Time Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "detroit-techno",
+   "label": "Detroit Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "dub-techno",
+   "label": "Dub Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "hypnotic-techno",
+   "label": "Hypnotic Techno",
+   "parent": "techno",
+   "umbrella": false
+  },
+  {
+   "slug": "trance",
+   "label": "Trance",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "psytrance",
+   "label": "Psytrance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "progressive-trance",
+   "label": "Progressive Trance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "uplifting-trance",
+   "label": "Uplifting Trance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "hard-trance",
+   "label": "Hard Trance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "vocal-trance",
+   "label": "Vocal Trance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "tech-trance",
+   "label": "Tech Trance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "acid-trance",
+   "label": "Acid Trance",
+   "parent": "trance",
+   "umbrella": false
+  },
+  {
+   "slug": "drum-and-bass",
+   "label": "Drum & Bass",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "liquid-dnb",
+   "label": "Liquid DnB",
+   "parent": "drum-and-bass",
+   "umbrella": false
+  },
+  {
+   "slug": "neurofunk",
+   "label": "Neurofunk",
+   "parent": "drum-and-bass",
+   "umbrella": false
+  },
+  {
+   "slug": "jump-up",
+   "label": "Jump Up",
+   "parent": "drum-and-bass",
+   "umbrella": false
+  },
+  {
+   "slug": "jungle",
+   "label": "Jungle",
+   "parent": "drum-and-bass",
+   "umbrella": false
+  },
+  {
+   "slug": "breakcore",
+   "label": "Breakcore",
+   "parent": "drum-and-bass",
+   "umbrella": false
+  },
+  {
+   "slug": "halftime",
+   "label": "Halftime",
+   "parent": "drum-and-bass",
+   "umbrella": false
+  },
+  {
+   "slug": "dubstep",
+   "label": "Dubstep",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "riddim",
+   "label": "Riddim",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "melodic-dubstep",
+   "label": "Melodic Dubstep",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "brostep",
+   "label": "Brostep",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "deep-dubstep",
+   "label": "Deep Dubstep",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "tearout",
+   "label": "Tearout",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "drumstep",
+   "label": "Drumstep",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "bass-music",
+   "label": "Bass Music",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "future-bass",
+   "label": "Future Bass",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "colour-bass",
+   "label": "Colour Bass",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "midtempo",
+   "label": "Midtempo",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "edm-trap",
+   "label": "EDM Trap",
+   "parent": "dubstep",
+   "umbrella": false
+  },
+  {
+   "slug": "ambient",
+   "label": "Ambient",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "downtempo",
+   "label": "Downtempo",
+   "parent": "ambient",
+   "umbrella": false
+  },
+  {
+   "slug": "chillout",
+   "label": "Chillout",
+   "parent": "ambient",
+   "umbrella": false
+  },
+  {
+   "slug": "drone",
+   "label": "Drone",
+   "parent": "ambient",
+   "umbrella": false
+  },
+  {
+   "slug": "new-age",
+   "label": "New Age",
+   "parent": "ambient",
+   "umbrella": false
+  },
+  {
+   "slug": "hip-hop",
+   "label": "Hip-hop",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "rap",
+   "label": "Rap",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "trap",
+   "label": "Trap",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "drill",
+   "label": "Drill",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "boom-bap",
+   "label": "Boom Bap",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "phonk",
+   "label": "Phonk",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "lo-fi",
+   "label": "Lo-fi",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "cloud-rap",
+   "label": "Cloud Rap",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "emo-rap",
+   "label": "Emo Rap",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "instrumental-hip-hop",
+   "label": "Instrumental Hip-hop",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "plugg",
+   "label": "Plugg",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "memphis-rap",
+   "label": "Memphis Rap",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "sigilkore",
+   "label": "Sigilkore",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "jerk",
+   "label": "Jerk",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "horrorcore",
+   "label": "Horrorcore",
+   "parent": "hip-hop",
+   "umbrella": false
+  },
+  {
+   "slug": "r-b-soul",
+   "label": "R&B / Soul",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "neo-soul",
+   "label": "Neo Soul",
+   "parent": "r-b-soul",
+   "umbrella": false
+  },
+  {
+   "slug": "pop",
+   "label": "Pop",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "k-pop",
+   "label": "K-pop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "j-pop",
+   "label": "J-pop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "hyperpop",
+   "label": "Hyperpop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "synthpop",
+   "label": "Synthpop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "dance-pop",
+   "label": "Dance Pop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "electropop",
+   "label": "Electropop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "french-pop",
+   "label": "French Pop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "easy-listening",
+   "label": "Easy Listening",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "city-pop",
+   "label": "City Pop",
+   "parent": "pop",
+   "umbrella": false
+  },
+  {
+   "slug": "electronic",
+   "label": "Electronic",
+   "parent": null,
+   "umbrella": true
+  },
+  {
+   "slug": "dance-edm",
+   "label": "Dance & EDM",
+   "parent": "electronic",
+   "umbrella": true
+  },
+  {
+   "slug": "electro",
+   "label": "Electro",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "idm",
+   "label": "IDM",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "synthwave",
+   "label": "Synthwave",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "vaporwave",
+   "label": "Vaporwave",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "trip-hop",
+   "label": "Trip-hop",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "glitch-hop",
+   "label": "Glitch Hop",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "experimental",
+   "label": "Experimental",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "industrial",
+   "label": "Industrial",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "footwork",
+   "label": "Footwork",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "club",
+   "label": "Club",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "nightcore",
+   "label": "Nightcore",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "witch-house",
+   "label": "Witch House",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "chiptune",
+   "label": "Chiptune",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "wave",
+   "label": "Wave",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "indie-dance",
+   "label": "Indie Dance",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "electro-swing",
+   "label": "Electro Swing",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "eurodance",
+   "label": "Eurodance",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "moombahton",
+   "label": "Moombahton",
+   "parent": "electronic",
+   "umbrella": false
+  },
+  {
+   "slug": "indie",
+   "label": "Indie",
+   "parent": null,
+   "umbrella": true
+  },
+  {
+   "slug": "alternative",
+   "label": "Alternative",
+   "parent": "indie",
+   "umbrella": true
+  },
+  {
+   "slug": "indie-pop",
+   "label": "Indie Pop",
+   "parent": "indie",
+   "umbrella": false
+  },
+  {
+   "slug": "indie-rock",
+   "label": "Indie Rock",
+   "parent": "indie",
+   "umbrella": false
+  },
+  {
+   "slug": "shoegaze",
+   "label": "Shoegaze",
+   "parent": "indie",
+   "umbrella": false
+  },
+  {
+   "slug": "metal",
+   "label": "Metal",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "metalcore",
+   "label": "Metalcore",
+   "parent": "metal",
+   "umbrella": false
+  },
+  {
+   "slug": "death-metal",
+   "label": "Death Metal",
+   "parent": "metal",
+   "umbrella": false
+  },
+  {
+   "slug": "black-metal",
+   "label": "Black Metal",
+   "parent": "metal",
+   "umbrella": false
+  },
+  {
+   "slug": "thrash-metal",
+   "label": "Thrash Metal",
+   "parent": "metal",
+   "umbrella": false
+  },
+  {
+   "slug": "nu-metal",
+   "label": "Nu Metal",
+   "parent": "metal",
+   "umbrella": false
+  },
+  {
+   "slug": "doom-metal",
+   "label": "Doom Metal",
+   "parent": "metal",
+   "umbrella": false
+  },
+  {
+   "slug": "jazz",
+   "label": "Jazz",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "blues",
+   "label": "Blues",
+   "parent": "jazz",
+   "umbrella": false
+  },
+  {
+   "slug": "smooth-jazz",
+   "label": "Smooth Jazz",
+   "parent": "jazz",
+   "umbrella": false
+  },
+  {
+   "slug": "jazz-fusion",
+   "label": "Jazz Fusion",
+   "parent": "jazz",
+   "umbrella": false
+  },
+  {
+   "slug": "bossa-nova",
+   "label": "Bossa Nova",
+   "parent": "jazz",
+   "umbrella": false
+  },
+  {
+   "slug": "classical",
+   "label": "Classical",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "neoclassical",
+   "label": "Neoclassical",
+   "parent": "classical",
+   "umbrella": false
+  },
+  {
+   "slug": "piano",
+   "label": "Piano",
+   "parent": "classical",
+   "umbrella": false
+  },
+  {
+   "slug": "orchestral",
+   "label": "Orchestral",
+   "parent": "classical",
+   "umbrella": false
+  },
+  {
+   "slug": "opera",
+   "label": "Opera",
+   "parent": "classical",
+   "umbrella": false
+  },
+  {
+   "slug": "folk",
+   "label": "Folk",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "singer-songwriter",
+   "label": "Singer-Songwriter",
+   "parent": "folk",
+   "umbrella": false
+  },
+  {
+   "slug": "acoustic",
+   "label": "Acoustic",
+   "parent": "folk",
+   "umbrella": false
+  },
+  {
+   "slug": "americana",
+   "label": "Americana",
+   "parent": "folk",
+   "umbrella": false
+  },
+  {
+   "slug": "uk-garage",
+   "label": "UK Garage",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "2-step",
+   "label": "2-step",
+   "parent": "uk-garage",
+   "umbrella": false
+  },
+  {
+   "slug": "speed-garage",
+   "label": "Speed Garage",
+   "parent": "uk-garage",
+   "umbrella": false
+  },
+  {
+   "slug": "bassline",
+   "label": "Bassline",
+   "parent": "uk-garage",
+   "umbrella": false
+  },
+  {
+   "slug": "future-garage",
+   "label": "Future Garage",
+   "parent": "uk-garage",
+   "umbrella": false
+  },
+  {
+   "slug": "grime",
+   "label": "Grime",
+   "parent": "uk-garage",
+   "umbrella": false
+  },
+  {
+   "slug": "hard-dance",
+   "label": "Hard Dance",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "hardstyle",
+   "label": "Hardstyle",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "hardcore",
+   "label": "Hardcore",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "frenchcore",
+   "label": "Frenchcore",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "uptempo",
+   "label": "Uptempo Hardcore",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "gabber",
+   "label": "Gabber",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "hard-house",
+   "label": "Hard House",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "jumpstyle",
+   "label": "Jumpstyle",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "makina",
+   "label": "Makina",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "tekno",
+   "label": "Tekno",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "bounce",
+   "label": "Bounce",
+   "parent": "hard-dance",
+   "umbrella": false
+  },
+  {
+   "slug": "breaks",
+   "label": "Breaks",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "big-beat",
+   "label": "Big Beat",
+   "parent": "breaks",
+   "umbrella": false
+  },
+  {
+   "slug": "rock",
+   "label": "Rock",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "alternative-rock",
+   "label": "Alternative Rock",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "punk",
+   "label": "Punk",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "hard-rock",
+   "label": "Hard Rock",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "classic-rock",
+   "label": "Classic Rock",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "psychedelic-rock",
+   "label": "Psychedelic Rock",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "post-punk",
+   "label": "Post-punk",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "emo",
+   "label": "Emo",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "grunge",
+   "label": "Grunge",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "garage-rock",
+   "label": "Garage Rock",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "progressive-rock",
+   "label": "Progressive Rock",
+   "parent": "rock",
+   "umbrella": false
+  },
+  {
+   "slug": "country",
+   "label": "Country",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "bluegrass",
+   "label": "Bluegrass",
+   "parent": "country",
+   "umbrella": false
+  },
+  {
+   "slug": "reggae",
+   "label": "Reggae",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "dancehall",
+   "label": "Dancehall",
+   "parent": "reggae",
+   "umbrella": false
+  },
+  {
+   "slug": "dub",
+   "label": "Dub",
+   "parent": "reggae",
+   "umbrella": false
+  },
+  {
+   "slug": "ska",
+   "label": "Ska",
+   "parent": "reggae",
+   "umbrella": false
+  },
+  {
+   "slug": "soca",
+   "label": "Soca",
+   "parent": "reggae",
+   "umbrella": false
+  },
+  {
+   "slug": "caribbean",
+   "label": "Caribbean",
+   "parent": "reggae",
+   "umbrella": false
+  },
+  {
+   "slug": "latin",
+   "label": "Latin",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "reggaeton",
+   "label": "Reggaeton",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "salsa",
+   "label": "Salsa",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "bachata",
+   "label": "Bachata",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "cumbia",
+   "label": "Cumbia",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "latin-trap",
+   "label": "Latin Trap",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "regional-mexican",
+   "label": "Regional Mexican",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "baile-funk",
+   "label": "Baile Funk",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "brazilian",
+   "label": "Brazilian",
+   "parent": "latin",
+   "umbrella": false
+  },
+  {
+   "slug": "afro",
+   "label": "Afro",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "afrobeats",
+   "label": "Afrobeats",
+   "parent": "afro",
+   "umbrella": false
+  },
+  {
+   "slug": "amapiano",
+   "label": "Amapiano",
+   "parent": "afro",
+   "umbrella": false
+  },
+  {
+   "slug": "gqom",
+   "label": "Gqom",
+   "parent": "afro",
+   "umbrella": false
+  },
+  {
+   "slug": "disco-funk",
+   "label": "Disco / Funk",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "disco",
+   "label": "Disco",
+   "parent": "disco-funk",
+   "umbrella": false
+  },
+  {
+   "slug": "nu-disco",
+   "label": "Nu Disco",
+   "parent": "disco-funk",
+   "umbrella": false
+  },
+  {
+   "slug": "funk",
+   "label": "Funk",
+   "parent": "disco-funk",
+   "umbrella": false
+  },
+  {
+   "slug": "world",
+   "label": "World",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "bollywood",
+   "label": "Bollywood",
+   "parent": "world",
+   "umbrella": false
+  },
+  {
+   "slug": "arabic",
+   "label": "Arabic",
+   "parent": "world",
+   "umbrella": false
+  },
+  {
+   "slug": "bhangra",
+   "label": "Bhangra",
+   "parent": "world",
+   "umbrella": false
+  },
+  {
+   "slug": "soundtrack",
+   "label": "Soundtrack",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "game-music",
+   "label": "Game Music",
+   "parent": "soundtrack",
+   "umbrella": false
+  },
+  {
+   "slug": "anime",
+   "label": "Anime",
+   "parent": "soundtrack",
+   "umbrella": false
+  },
+  {
+   "slug": "religious",
+   "label": "Religious",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "gospel",
+   "label": "Gospel",
+   "parent": "religious",
+   "umbrella": false
+  },
+  {
+   "slug": "spoken-word",
+   "label": "Spoken Word",
+   "parent": null,
+   "umbrella": false
+  },
+  {
+   "slug": "podcast",
+   "label": "Podcast",
+   "parent": "spoken-word",
+   "umbrella": false
+  },
+  {
+   "slug": "audiobook",
+   "label": "Audiobook",
+   "parent": "spoken-word",
+   "umbrella": false
+  },
+  {
+   "slug": "comedy",
+   "label": "Comedy",
+   "parent": "spoken-word",
+   "umbrella": false
+  },
+  {
+   "slug": "news-politics",
+   "label": "News & Politics",
+   "parent": "spoken-word",
+   "umbrella": false
+  },
+  {
+   "slug": "storytelling",
+   "label": "Storytelling",
+   "parent": "spoken-word",
+   "umbrella": false
+  }
+ ],
+ "needles": {
+  "2-step": "2-step",
+  "2step": "2-step",
+  "8-bit": "chiptune",
+  "8bit": "chiptune",
+  "acid-house": "acid-house",
+  "acid-techno": "acid-techno",
+  "acid-tekno": "tekno",
+  "acid-trance": "acid-trance",
+  "acidcore": "tekno",
+  "acidhouse": "acid-house",
+  "acidtechno": "acid-techno",
+  "acidtekno": "tekno",
+  "acidtrance": "acid-trance",
+  "acoustic": "acoustic",
+  "adult-contemporary": "easy-listening",
+  "adultcontemporary": "easy-listening",
+  "african": "afro",
+  "afro": "afro",
+  "afro-beat": "afrobeats",
+  "afro-beats": "afrobeats",
+  "afro-house": "afro-house",
+  "afro-pop": "afrobeats",
+  "afro-tech": "afro-house",
+  "afrobeat": "afrobeats",
+  "afrobeats": "afrobeats",
+  "afrohouse": "afro-house",
+  "afropop": "afrobeats",
+  "afrotech": "afro-house",
+  "alt": "alternative",
+  "alt-rock": "alternative-rock",
+  "alternatif": "alternative",
+  "alternativ": "alternative",
+  "alternative": "alternative",
+  "alternative-rock": "alternative-rock",
+  "alternativerock": "alternative-rock",
+  "altrock": "alternative-rock",
+  "amapiano": "amapiano",
+  "ambiance": "ambient",
+  "ambiant": "ambient",
+  "ambient": "ambient",
+  "ambiente": "ambient",
+  "americana": "americana",
+  "anime": "anime",
+  "arabic": "arabic",
+  "audiobook": "audiobook",
+  "audiobooks": "audiobook",
+  "bachata": "bachata",
+  "baile-funk": "baile-funk",
+  "bailefunk": "baile-funk",
+  "baltimore-club": "club",
+  "baltimoreclub": "club",
+  "banda-sonora": "soundtrack",
+  "bandas-sonoras": "soundtrack",
+  "bandasonora": "soundtrack",
+  "bandassonoras": "soundtrack",
+  "bass": "bass-music",
+  "bass-house": "bass-house",
+  "bass-music": "bass-music",
+  "basshouse": "bass-house",
+  "bassline": "bassline",
+  "bassline-house": "bassline",
+  "basslinehouse": "bassline",
+  "bassmusic": "bass-music",
+  "bedroom-pop": "indie-pop",
+  "bedroompop": "indie-pop",
+  "bhangra": "bhangra",
+  "big-beat": "big-beat",
+  "big-room": "big-room",
+  "big-room-house": "big-room",
+  "bigbeat": "big-beat",
+  "bigroom": "big-room",
+  "bigroomhouse": "big-room",
+  "bitpop": "chiptune",
+  "black-metal": "black-metal",
+  "blackmetal": "black-metal",
+  "bluegrass": "bluegrass",
+  "blues": "blues",
+  "bollywood": "bollywood",
+  "boom-bap": "boom-bap",
+  "boombap": "boom-bap",
+  "bossa-nova": "bossa-nova",
+  "bossanova": "bossa-nova",
+  "bounce": "bounce",
+  "bouyon": "caribbean",
+  "brazilian": "brazilian",
+  "brazilian-funk": "baile-funk",
+  "brazilian-phonk": "phonk",
+  "brazilianfunk": "baile-funk",
+  "brazilianphonk": "phonk",
+  "breakbeat": "breaks",
+  "breakbeats": "breaks",
+  "breakcore": "breakcore",
+  "breaks": "breaks",
+  "brostep": "brostep",
+  "calypso": "caribbean",
+  "caribbean": "caribbean",
+  "chanson": "french-pop",
+  "chill-hop": "lo-fi",
+  "chill-out": "chillout",
+  "chillhop": "lo-fi",
+  "chillout": "chillout",
+  "chillstep": "melodic-dubstep",
+  "chillsynth": "synthwave",
+  "chillwave": "vaporwave",
+  "chiptune": "chiptune",
+  "christian": "gospel",
+  "cinematic": "soundtrack",
+  "city-pop": "city-pop",
+  "citypop": "city-pop",
+  "classic-rock": "classic-rock",
+  "classical": "classical",
+  "classical-crossover": "classical",
+  "classical-music": "classical",
+  "classicalcrossover": "classical",
+  "classicalmusic": "classical",
+  "classicrock": "classic-rock",
+  "classique": "classical",
+  "cloud-rap": "cloud-rap",
+  "cloudrap": "cloud-rap",
+  "club": "club",
+  "club-music": "club",
+  "clubmusic": "club",
+  "color-bass": "colour-bass",
+  "colorbass": "colour-bass",
+  "colour-bass": "colour-bass",
+  "colourbass": "colour-bass",
+  "comedy": "comedy",
+  "complextro": "electro-house",
+  "contemporary-classical": "neoclassical",
+  "contemporaryclassical": "neoclassical",
+  "coptic": "religious",
+  "coptic-hymns": "religious",
+  "coptichymns": "religious",
+  "corridos": "regional-mexican",
+  "country": "country",
+  "country-music": "country",
+  "countrymusic": "country",
+  "cumbia": "cumbia",
+  "d-and-b": "drum-and-bass",
+  "d-n-b": "drum-and-bass",
+  "dance": "dance-edm",
+  "dance-and-dj": "dance-edm",
+  "dance-and-edm": "dance-edm",
+  "dance-and-electronic": "dance-edm",
+  "dance-edm": "dance-edm",
+  "dance-en-edm": "dance-edm",
+  "dance-music": "dance-edm",
+  "dance-pop": "dance-pop",
+  "dance-y-edm": "dance-edm",
+  "danceanddj": "dance-edm",
+  "danceandedm": "dance-edm",
+  "danceandelectronic": "dance-edm",
+  "danceedm": "dance-edm",
+  "danceenedm": "dance-edm",
+  "dancehall": "dancehall",
+  "dancemusic": "dance-edm",
+  "dancepop": "dance-pop",
+  "danceyedm": "dance-edm",
+  "dariacore": "hyperpop",
+  "dark-psy": "psytrance",
+  "darkpsy": "psytrance",
+  "darksynth": "synthwave",
+  "darkwave": "post-punk",
+  "death-metal": "death-metal",
+  "deathcore": "death-metal",
+  "deathmetal": "death-metal",
+  "deathstep": "tearout",
+  "deep-dubstep": "deep-dubstep",
+  "deep-house": "deep-house",
+  "deep-tech": "minimal-deep-tech",
+  "deepdubstep": "deep-dubstep",
+  "deephouse": "deep-house",
+  "deeptech": "minimal-deep-tech",
+  "deltarune": "game-music",
+  "dembow": "reggaeton",
+  "detroit-techno": "detroit-techno",
+  "detroittechno": "detroit-techno",
+  "deutschrap": "rap",
+  "digicore": "hyperpop",
+  "disco": "disco",
+  "disco-funk": "disco-funk",
+  "disco-house": "funky-house",
+  "discofunk": "disco-funk",
+  "discohouse": "funky-house",
+  "dnb": "drum-and-bass",
+  "donk": "bounce",
+  "doom": "doom-metal",
+  "doom-metal": "doom-metal",
+  "doommetal": "doom-metal",
+  "downtempo": "downtempo",
+  "dream-pop": "shoegaze",
+  "dreampop": "shoegaze",
+  "dreamwave": "synthwave",
+  "drift-phonk": "phonk",
+  "driftphonk": "phonk",
+  "drill": "drill",
+  "drone": "drone",
+  "drum-and-bass": "drum-and-bass",
+  "drum-bass": "drum-and-bass",
+  "drum-n-bass": "drum-and-bass",
+  "drumandbass": "drum-and-bass",
+  "drumbass": "drum-and-bass",
+  "drumnbass": "drum-and-bass",
+  "drumstep": "drumstep",
+  "dsbm": "black-metal",
+  "dub": "dub",
+  "dub-techno": "dub-techno",
+  "dubstep": "dubstep",
+  "dubtechno": "dub-techno",
+  "early-hardcore": "hardcore",
+  "earlyhardcore": "hardcore",
+  "easy-listening": "easy-listening",
+  "easylistening": "easy-listening",
+  "ebm": "industrial",
+  "edm": "dance-edm",
+  "edm-trap": "edm-trap",
+  "edmtrap": "edm-trap",
+  "electro": "electro",
+  "electro-house": "electro-house",
+  "electro-pop": "electropop",
+  "electro-swing": "electro-swing",
+  "electrohouse": "electro-house",
+  "electronic": "electronic",
+  "electronic-dance-music": "dance-edm",
+  "electronic-music": "electronic",
+  "electronic-pop": "electropop",
+  "electronica": "electronic",
+  "electronicdancemusic": "dance-edm",
+  "electronicmusic": "electronic",
+  "electronicpop": "electropop",
+  "electronique": "electronic",
+  "electropop": "electropop",
+  "electroswing": "electro-swing",
+  "elektro": "electro",
+  "eletronica": "electronic",
+  "elettronica": "electronic",
+  "emo": "emo",
+  "emo-rap": "emo-rap",
+  "emoplugg": "plugg",
+  "emorap": "emo-rap",
+  "eurobeat": "eurodance",
+  "eurodance": "eurodance",
+  "eurotrance": "trance",
+  "experimental": "experimental",
+  "experimental-electronic": "experimental",
+  "experimentalelectronic": "experimental",
+  "festival-trap": "edm-trap",
+  "festivaltrap": "edm-trap",
+  "film-score": "soundtrack",
+  "filmscore": "soundtrack",
+  "fnf": "game-music",
+  "folk": "folk",
+  "folk-and-singer-songwriter": "folk",
+  "folkandsingersongwriter": "folk",
+  "footwork": "footwork",
+  "frapcore": "tekno",
+  "free-tekno": "tekno",
+  "freetekno": "tekno",
+  "french-house": "french-house",
+  "french-pop": "french-pop",
+  "frenchcore": "frenchcore",
+  "frenchhouse": "french-house",
+  "frenchpop": "french-pop",
+  "friday-night-funkin": "game-music",
+  "fridaynightfunkin": "game-music",
+  "funk": "funk",
+  "funk-brasileiro": "baile-funk",
+  "funk-carioca": "baile-funk",
+  "funkbrasileiro": "baile-funk",
+  "funkcarioca": "baile-funk",
+  "funky-house": "funky-house",
+  "funky-jackin-house": "funky-house",
+  "funkyhouse": "funky-house",
+  "funkyjackinhouse": "funky-house",
+  "future-bass": "future-bass",
+  "future-bounce": "melbourne-bounce",
+  "future-funk": "vaporwave",
+  "future-garage": "future-garage",
+  "future-house": "future-house",
+  "futurebass": "future-bass",
+  "futurebounce": "melbourne-bounce",
+  "futurefunk": "vaporwave",
+  "futuregarage": "future-garage",
+  "futurehouse": "future-house",
+  "g-house": "bass-house",
+  "gabba": "gabber",
+  "gabber": "gabber",
+  "game-music": "game-music",
+  "gamemusic": "game-music",
+  "garage": "uk-garage",
+  "garage-house": "garage-house",
+  "garage-rock": "garage-rock",
+  "garagehouse": "garage-house",
+  "garagerock": "garage-rock",
+  "ghetto-house": "bass-house",
+  "ghettohouse": "bass-house",
+  "ghettotech": "electro",
+  "ghouse": "bass-house",
+  "glitch": "glitch-hop",
+  "glitch-hop": "glitch-hop",
+  "glitchcore": "hyperpop",
+  "glitchhop": "glitch-hop",
+  "goa": "psytrance",
+  "goa-trance": "psytrance",
+  "goatrance": "psytrance",
+  "gospel": "gospel",
+  "gqom": "gqom",
+  "grime": "grime",
+  "grunge": "grunge",
+  "guaracha": "latin",
+  "half-time": "halftime",
+  "halftime": "halftime",
+  "hands-up": "eurodance",
+  "handsup": "eurodance",
+  "happy-hardcore": "hardcore",
+  "happyhardcore": "hardcore",
+  "hard-bass": "bounce",
+  "hard-bounce": "bounce",
+  "hard-dance": "hard-dance",
+  "hard-groove": "hard-techno",
+  "hard-house": "hard-house",
+  "hard-rave": "neo-rave",
+  "hard-rock": "hard-rock",
+  "hard-techno": "hard-techno",
+  "hard-trance": "hard-trance",
+  "hardbass": "bounce",
+  "hardbounce": "bounce",
+  "hardcore": "hardcore",
+  "hardcore-punk": "punk",
+  "hardcore-techno": "hardcore",
+  "hardcorepunk": "punk",
+  "hardcoretechno": "hardcore",
+  "harddance": "hard-dance",
+  "hardgroove": "hard-techno",
+  "hardhouse": "hard-house",
+  "hardpsy": "psytrance",
+  "hardrave": "neo-rave",
+  "hardrock": "hard-rock",
+  "hardstyle": "hardstyle",
+  "hardtechno": "hard-techno",
+  "hardtek": "tekno",
+  "hardtekk": "tekno",
+  "hardtekno": "tekno",
+  "hardtrance": "hard-trance",
+  "hardwave": "wave",
+  "heavy-metal": "metal",
+  "heavymetal": "metal",
+  "hi-tech": "psytrance",
+  "hip-hop": "hip-hop",
+  "hip-hop-and-rap": "hip-hop",
+  "hip-hop-rap": "hip-hop",
+  "hiphop": "hip-hop",
+  "hiphop-and-rap": "hip-hop",
+  "hiphopandrap": "hip-hop",
+  "hiphoprap": "hip-hop",
+  "hitech": "psytrance",
+  "hoodtrap": "trap",
+  "horrorcore": "horrorcore",
+  "horspiel": "audiobook",
+  "horspiele": "audiobook",
+  "house": "house",
+  "house-music": "house",
+  "housemusic": "house",
+  "hunter-x-hunter": "anime",
+  "hunterxhunter": "anime",
+  "hybrid-trap": "edm-trap",
+  "hybridtrap": "edm-trap",
+  "hyperflip": "hyperpop",
+  "hyperpop": "hyperpop",
+  "hypertrance": "trance",
+  "hypnotic-techno": "hypnotic-techno",
+  "hypnotictechno": "hypnotic-techno",
+  "idm": "idm",
+  "inde": "indie",
+  "indian": "bollywood",
+  "indie": "indie",
+  "indie-dance": "indie-dance",
+  "indie-pop": "indie-pop",
+  "indie-rock": "indie-rock",
+  "indiedance": "indie-dance",
+  "indiepop": "indie-pop",
+  "indierock": "indie-rock",
+  "indietronica": "indie",
+  "industrial": "industrial",
+  "industrial-techno": "industrial-techno",
+  "industrialtechno": "industrial-techno",
+  "instrumental-hip-hop": "instrumental-hip-hop",
+  "instrumentalhiphop": "instrumental-hip-hop",
+  "intelligent-dance-music": "idm",
+  "intelligentdancemusic": "idm",
+  "italo": "nu-disco",
+  "italo-dance": "eurodance",
+  "italo-disco": "nu-disco",
+  "italodance": "eurodance",
+  "italodisco": "nu-disco",
+  "j-core": "hardcore",
+  "j-pop": "j-pop",
+  "jackin-house": "funky-house",
+  "jackinhouse": "funky-house",
+  "jazz": "jazz",
+  "jazz-and-blues": "jazz",
+  "jazz-fusion": "jazz-fusion",
+  "jazzandblues": "jazz",
+  "jazzfusion": "jazz-fusion",
+  "jcore": "hardcore",
+  "jerk": "jerk",
+  "jersey-club": "club",
+  "jerseyclub": "club",
+  "jpop": "j-pop",
+  "juke": "footwork",
+  "jump-up": "jump-up",
+  "jump-up-dnb": "jump-up",
+  "jumpstyle": "jumpstyle",
+  "jumpup": "jump-up",
+  "jumpupdnb": "jump-up",
+  "junglist": "drum-and-bass",
+  "k-pop": "k-pop",
+  "kompa": "caribbean",
+  "kpop": "k-pop",
+  "kuduro": "afro",
+  "latin": "latin",
+  "latin-house": "latin-house",
+  "latin-music": "latin",
+  "latin-pop": "latin",
+  "latin-trap": "latin-trap",
+  "latin-urban": "latin",
+  "latina": "latin",
+  "latinhouse": "latin-house",
+  "latinmusic": "latin",
+  "latino": "latin",
+  "latinpop": "latin",
+  "latintrap": "latin-trap",
+  "latinurban": "latin",
+  "liquid": "liquid-dnb",
+  "liquid-dnb": "liquid-dnb",
+  "liquid-drum-and-bass": "liquid-dnb",
+  "liquid-drum-n-bass": "liquid-dnb",
+  "liquid-funk": "liquid-dnb",
+  "liquiddnb": "liquid-dnb",
+  "liquiddrumandbass": "liquid-dnb",
+  "liquiddrumnbass": "liquid-dnb",
+  "liquidfunk": "liquid-dnb",
+  "lo-fi": "lo-fi",
+  "lo-fi-hip-hop": "lo-fi",
+  "lofi": "lo-fi",
+  "lofi-hip-hop": "lo-fi",
+  "lofi-hiphop": "lo-fi",
+  "lofihiphop": "lo-fi",
+  "lolicore": "breakcore",
+  "lounge": "chillout",
+  "mainstage": "big-room",
+  "makina": "makina",
+  "mambo": "latin",
+  "mashcore": "breakcore",
+  "mathcore": "metalcore",
+  "meditation": "new-age",
+  "megalovania": "game-music",
+  "melbourne-bounce": "melbourne-bounce",
+  "melbournebounce": "melbourne-bounce",
+  "melodic-bass": "melodic-dubstep",
+  "melodic-dubstep": "melodic-dubstep",
+  "melodic-house": "melodic-house",
+  "melodic-techno": "melodic-techno",
+  "melodicbass": "melodic-dubstep",
+  "melodicdubstep": "melodic-dubstep",
+  "melodichouse": "melodic-house",
+  "melodictechno": "melodic-techno",
+  "memphis": "memphis-rap",
+  "memphis-rap": "memphis-rap",
+  "memphisrap": "memphis-rap",
+  "mental-tribe": "tekno",
+  "mentalcore": "tekno",
+  "mentaltribe": "tekno",
+  "metal": "metal",
+  "metalcore": "metalcore",
+  "miami-bass": "electro",
+  "miamibass": "electro",
+  "mid-tempo": "midtempo",
+  "midtempo": "midtempo",
+  "midtempo-bass": "midtempo",
+  "midtempobass": "midtempo",
+  "minecraft": "game-music",
+  "minimal": "minimal-techno",
+  "minimal-deep-tech": "minimal-deep-tech",
+  "minimal-house": "minimal-deep-tech",
+  "minimal-techno": "minimal-techno",
+  "minimaldeeptech": "minimal-deep-tech",
+  "minimalhouse": "minimal-deep-tech",
+  "minimaltechno": "minimal-techno",
+  "modern-classical": "neoclassical",
+  "modernclassical": "neoclassical",
+  "moombahton": "moombahton",
+  "mpb": "brazilian",
+  "musica-del-mundo": "world",
+  "musicadelmundo": "world",
+  "muzyka-elektroniczna": "electronic",
+  "muzykaelektroniczna": "electronic",
+  "necrotrap": "trap",
+  "neo-classical": "neoclassical",
+  "neo-rave": "neo-rave",
+  "neo-soul": "neo-soul",
+  "neoclassical": "neoclassical",
+  "neorave": "neo-rave",
+  "neosoul": "neo-soul",
+  "neotrance": "trance",
+  "neuro": "neurofunk",
+  "neurofunk": "neurofunk",
+  "new-age": "new-age",
+  "new-wave": "post-punk",
+  "newage": "new-age",
+  "news-and-politics": "news-politics",
+  "news-politics": "news-politics",
+  "newsandpolitics": "news-politics",
+  "newspolitics": "news-politics",
+  "newwave": "post-punk",
+  "nightcore": "nightcore",
+  "noise": "experimental",
+  "nu-disco": "nu-disco",
+  "nu-metal": "nu-metal",
+  "nudisco": "nu-disco",
+  "numetal": "nu-metal",
+  "nxc": "nightcore",
+  "opera": "opera",
+  "orchestra": "orchestral",
+  "orchestral": "orchestral",
+  "organic-house": "organic-house",
+  "organic-house-downtempo": "organic-house",
+  "organichouse": "organic-house",
+  "organichousedowntempo": "organic-house",
+  "ost": "soundtrack",
+  "outrun": "synthwave",
+  "peak-time": "peak-time-techno",
+  "peak-time-driving": "peak-time-techno",
+  "peak-time-techno": "peak-time-techno",
+  "peaktime": "peak-time-techno",
+  "peaktimedriving": "peak-time-techno",
+  "peaktimetechno": "peak-time-techno",
+  "philly-club": "club",
+  "phillyclub": "club",
+  "phonk": "phonk",
+  "phonk-house": "phonk",
+  "phonkhouse": "phonk",
+  "piano": "piano",
+  "piano-house": "piano-house",
+  "pianohouse": "piano-house",
+  "plug": "plugg",
+  "plugg": "plugg",
+  "pluggnb": "plugg",
+  "plugnb": "plugg",
+  "podcast": "podcast",
+  "pokemon": "game-music",
+  "pop": "pop",
+  "pop-music": "pop",
+  "pop-punk": "punk",
+  "pop-rock": "rock",
+  "popmusic": "pop",
+  "poppunk": "punk",
+  "poprock": "rock",
+  "post-punk": "post-punk",
+  "postpunk": "post-punk",
+  "powertrance": "trance",
+  "prog-house": "progressive-house",
+  "prog-rock": "progressive-rock",
+  "proghouse": "progressive-house",
+  "progressive-house": "progressive-house",
+  "progressive-rock": "progressive-rock",
+  "progressive-trance": "progressive-trance",
+  "progressivehouse": "progressive-house",
+  "progressiverock": "progressive-rock",
+  "progressivetrance": "progressive-trance",
+  "progrock": "progressive-rock",
+  "psy-trance": "psytrance",
+  "psych-rock": "psychedelic-rock",
+  "psychedelic-rock": "psychedelic-rock",
+  "psychedelic-trance": "psytrance",
+  "psychedelicrock": "psychedelic-rock",
+  "psychedelictrance": "psytrance",
+  "psychrock": "psychedelic-rock",
+  "psytrance": "psytrance",
+  "psytribe": "tekno",
+  "punjabi": "bhangra",
+  "punk": "punk",
+  "punk-rock": "punk",
+  "punkrock": "punk",
+  "r-and-b": "r-b-soul",
+  "r-and-b-and-soul": "r-b-soul",
+  "r-and-b-soul": "r-b-soul",
+  "r-b-soul": "r-b-soul",
+  "r-n-b": "r-b-soul",
+  "ragga": "dancehall",
+  "ragga-jungle": "jungle",
+  "raggajungle": "jungle",
+  "raggatek": "tekno",
+  "randbandsoul": "r-b-soul",
+  "randbsoul": "r-b-soul",
+  "rap": "rap",
+  "rawstyle": "hardstyle",
+  "rawtempo": "uptempo",
+  "rbsoul": "r-b-soul",
+  "reggae": "reggae",
+  "reggaeton": "reggaeton",
+  "regional-mexican": "regional-mexican",
+  "regional-mexicano": "regional-mexican",
+  "regionalmexican": "regional-mexican",
+  "regionalmexicano": "regional-mexican",
+  "regueton": "reggaeton",
+  "religion-and-spirituality": "religious",
+  "religionandspirituality": "religious",
+  "religious": "religious",
+  "retrowave": "synthwave",
+  "rhythm-and-blues": "r-b-soul",
+  "rhythmandblues": "r-b-soul",
+  "riddim": "riddim",
+  "riddim-dubstep": "riddim",
+  "riddimdubstep": "riddim",
+  "rnb": "r-b-soul",
+  "rock": "rock",
+  "rock-alternativo": "alternative-rock",
+  "rock-and-roll": "rock",
+  "rock-music": "rock",
+  "rockalternativo": "alternative-rock",
+  "rockandroll": "rock",
+  "rockmusic": "rock",
+  "rominimal": "minimal-deep-tech",
+  "salsa": "salsa",
+  "samba": "brazilian",
+  "schranz": "hard-techno",
+  "score": "soundtrack",
+  "scouse-house": "bounce",
+  "scousehouse": "bounce",
+  "screamo": "emo",
+  "sertanejo": "brazilian",
+  "shatta": "dancehall",
+  "shoegaze": "shoegaze",
+  "sigilkore": "sigilkore",
+  "singer-songwriter": "singer-songwriter",
+  "singersongwriter": "singer-songwriter",
+  "ska": "ska",
+  "slap-house": "slap-house",
+  "slaphouse": "slap-house",
+  "smooth-jazz": "smooth-jazz",
+  "smoothjazz": "smooth-jazz",
+  "soca": "soca",
+  "soul": "r-b-soul",
+  "soulful-house": "soulful-house",
+  "soulfulhouse": "soulful-house",
+  "soundtrack": "soundtrack",
+  "soundtracks": "soundtrack",
+  "speed-garage": "speed-garage",
+  "speedcore": "hardcore",
+  "speedgarage": "speed-garage",
+  "spoken-word": "spoken-word",
+  "spokenword": "spoken-word",
+  "storytelling": "storytelling",
+  "synth-pop": "synthpop",
+  "synthpop": "synthpop",
+  "synthwave": "synthwave",
+  "tearout": "tearout",
+  "tech-house": "tech-house",
+  "tech-trance": "tech-trance",
+  "techhouse": "tech-house",
+  "techno": "techno",
+  "techno-music": "techno",
+  "technomusic": "techno",
+  "techtrance": "tech-trance",
+  "tekk": "tekno",
+  "tekkno": "tekno",
+  "tekno": "tekno",
+  "tekno-tribe": "tekno",
+  "teknotribe": "tekno",
+  "thrash": "thrash-metal",
+  "thrash-metal": "thrash-metal",
+  "thrashmetal": "thrash-metal",
+  "touhou": "game-music",
+  "trance": "trance",
+  "trap": "trap",
+  "tribal-house": "tribal-house",
+  "tribalhouse": "tribal-house",
+  "tribecore": "tekno",
+  "trilha-sonora": "soundtrack",
+  "trilhasonora": "soundtrack",
+  "trip-hop": "trip-hop",
+  "triphop": "trip-hop",
+  "trop-house": "tropical-house",
+  "trophouse": "tropical-house",
+  "tropical-house": "tropical-house",
+  "tropicalhouse": "tropical-house",
+  "two-step": "2-step",
+  "twostep": "2-step",
+  "type-beat": "instrumental-hip-hop",
+  "typebeat": "instrumental-hip-hop",
+  "uk-bass": "bass-music",
+  "uk-drill": "drill",
+  "uk-funky": "uk-garage",
+  "uk-garage": "uk-garage",
+  "uk-hardcore": "hardcore",
+  "ukbass": "bass-music",
+  "ukdrill": "drill",
+  "ukfunky": "uk-garage",
+  "ukg": "uk-garage",
+  "ukgarage": "uk-garage",
+  "ukhardcore": "hardcore",
+  "undertale": "game-music",
+  "uplifting-trance": "uplifting-trance",
+  "upliftingtrance": "uplifting-trance",
+  "uptempo": "uptempo",
+  "uptempo-hardcore": "uptempo",
+  "uptempohardcore": "uptempo",
+  "vaporwave": "vaporwave",
+  "variete-francaise": "french-pop",
+  "varietefrancaise": "french-pop",
+  "vgm": "game-music",
+  "video-game": "game-music",
+  "video-game-music": "game-music",
+  "video-games": "game-music",
+  "videogame": "game-music",
+  "videogamemusic": "game-music",
+  "videogames": "game-music",
+  "vinahouse": "house",
+  "vocal-trance": "vocal-trance",
+  "vocaloid": "j-pop",
+  "vocaltrance": "vocal-trance",
+  "wave": "wave",
+  "wavephonk": "phonk",
+  "witch-house": "witch-house",
+  "witchhouse": "witch-house",
+  "world": "world",
+  "world-music": "world",
+  "worldmusic": "world",
+  "worship": "gospel",
+  "wort-horspiele": "audiobook",
+  "worthorspiele": "audiobook",
+  "zouk": "caribbean"
+ },
+ "exact": {
+  "140": "deep-dubstep",
+  "160": "footwork",
+  "4x4": "bassline",
+  "acid": "acid-techno",
+  "baile": "baile-funk",
+  "business": "spoken-word",
+  "chill": "chillout",
+  "club": "club",
+  "dh": "deep-house",
+  "entertainment": "spoken-word",
+  "film": "soundtrack",
+  "fusion": "jazz-fusion",
+  "jugg": "jerk",
+  "jungle": "jungle",
+  "learning": "spoken-word",
+  "melbourne": "melbourne-bounce",
+  "mental": "tekno",
+  "news": "news-politics",
+  "progressive": "progressive-house",
+  "psy": "psytrance",
+  "rage": "trap",
+  "science": "spoken-word",
+  "speech": "spoken-word",
+  "sports": "spoken-word",
+  "terror": "hardcore",
+  "tribe": "tekno",
+  "wave": "wave"
+ },
+ "also": {
+  "afro-house": [
+   "afro"
+  ],
+  "afro-pop": [
+   "pop"
+  ],
+  "afro-tech": [
+   "afro"
+  ],
+  "afrohouse": [
+   "afro"
+  ],
+  "afropop": [
+   "pop"
+  ],
+  "afrotech": [
+   "afro"
+  ],
+  "bassline-house": [
+   "house"
+  ],
+  "basslinehouse": [
+   "house"
+  ],
+  "bedroom-pop": [
+   "pop"
+  ],
+  "bedroompop": [
+   "pop"
+  ],
+  "dream-pop": [
+   "pop"
+  ],
+  "dreampop": [
+   "pop"
+  ],
+  "electronic-pop": [
+   "electronic"
+  ],
+  "electronicpop": [
+   "electronic"
+  ],
+  "hard-house": [
+   "house"
+  ],
+  "hardcore-techno": [
+   "techno"
+  ],
+  "hardcoretechno": [
+   "techno"
+  ],
+  "hardhouse": [
+   "house"
+  ],
+  "indie-pop": [
+   "pop"
+  ],
+  "indie-rock": [
+   "rock"
+  ],
+  "indiepop": [
+   "pop"
+  ],
+  "indierock": [
+   "rock"
+  ],
+  "indietronica": [
+   "electronic"
+  ],
+  "latin-house": [
+   "latin"
+  ],
+  "latin-pop": [
+   "pop"
+  ],
+  "latinhouse": [
+   "latin"
+  ],
+  "latinpop": [
+   "pop"
+  ],
+  "pop-punk": [
+   "pop"
+  ],
+  "pop-rock": [
+   "pop"
+  ],
+  "poppunk": [
+   "pop"
+  ],
+  "poprock": [
+   "pop"
+  ],
+  "scouse-house": [
+   "house"
+  ],
+  "scousehouse": [
+   "house"
+  ]
+ },
+ "notGenre": [
+  "acapella",
+  "all-music-genres",
+  "beat",
+  "beats",
+  "bootleg",
+  "christmas",
+  "cover",
+  "demo",
+  "dj-mix",
+  "dj-set",
+  "edit",
+  "edited",
+  "free-download",
+  "holiday",
+  "instrumental",
+  "karaoke",
+  "live",
+  "live-set",
+  "loop",
+  "love",
+  "mashup",
+  "mix",
+  "mixtape",
+  "music",
+  "n-a",
+  "none",
+  "original",
+  "other",
+  "premiere",
+  "radio",
+  "remix",
+  "sample",
+  "set",
+  "slowed",
+  "test",
+  "unknown",
+  "untitled",
+  "vocal",
+  "vocals",
+  "wip"
+ ],
+ "maxNeedleWords": 5
+}

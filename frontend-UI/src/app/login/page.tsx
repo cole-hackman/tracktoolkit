@@ -8,8 +8,18 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Card, LoadingSpinner, Button } from "@/components/ui";
 import { InlineAlert } from "@/components/ui/InlineAlert";
 import { SupportLink } from "@/components/SupportLink";
+import { loginNextPath } from "@/lib/login-next";
+import { NAV_LINKS } from "@/lib/nav";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "";
+
+/** The tool a public tool page asked to open after sign-in, if any. */
+function nextPath(): string | null {
+  return typeof window === "undefined" ? null : loginNextPath(
+        window.location.search,
+        NAV_LINKS.map((link) => link.href),
+      );
+}
 
 export default function LoginPage() {
   const { isAuthenticated, loading, login, apiUnreachable, retryAuth } = useAuth();
@@ -18,7 +28,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!loading && isAuthenticated) {
-      router.push("/dashboard");
+      router.push(nextPath() ?? "/dashboard");
     }
   }, [isAuthenticated, loading, router]);
 
@@ -44,7 +54,7 @@ export default function LoginPage() {
       // Ignore errors
     }
     try {
-      login();
+      login(nextPath() ?? undefined);
     } finally {
       setPrewarming(false);
     }
@@ -63,11 +73,11 @@ export default function LoginPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-2 pt-8 focus:outline-none sm:justify-center sm:px-6 sm:py-10 lg:max-w-6xl lg:px-8"
+        className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-8 focus:outline-none sm:px-6 sm:py-10 lg:max-w-6xl lg:px-8"
       >
-        {/* On a phone the sign-in drops to the bottom of the screen, where a thumb
-            is, instead of floating in the middle. */}
-        <div className="flex flex-1 flex-col justify-between gap-8 sm:flex-none sm:justify-center sm:gap-10 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(380px,420px)] lg:items-center lg:gap-16 xl:gap-20">
+        {/* One block, centred: pinning the sign-in to the bottom of a phone left
+            a screen-tall gap between the pitch and the button. */}
+        <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(380px,420px)] lg:items-center lg:gap-16 xl:gap-20">
           <section className="flex flex-col items-start">
             <Link href="/" aria-label="Track Toolkit home" className="-ml-1 rounded-lg">
               <BrandWordmark title="" className="h-8 w-auto text-foreground" />
@@ -87,7 +97,7 @@ export default function LoginPage() {
           <section aria-labelledby="sign-in-heading" className="w-full">
             {/* A phone gets a plain column: card chrome would cost 48px of the
                 width the button needs. */}
-            <Card className="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:p-8 sm:shadow-elevation-1">
+            <Card className="rounded-none border-0 border-t border-border bg-transparent pt-8 shadow-none sm:rounded-xl sm:border sm:bg-card sm:p-8 sm:shadow-elevation-1">
               <h2 id="sign-in-heading" className="text-xl font-semibold text-foreground">
                 Connect your account
               </h2>
