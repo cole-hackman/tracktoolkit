@@ -49,6 +49,7 @@ users.csv
 !.claude/settings.json
 !.claude/hooks/
 !.claude/skills/
+!.claude/rules/
 
 # Root scratch scripts
 /check.js
