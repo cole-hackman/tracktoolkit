@@ -52,6 +52,15 @@ const FAKE_PLAYLISTS = {
   total: 3,
 };
 
+/** `GET /api/likes/playlists` — playlists liked from other people, with their owner. */
+const FAKE_LIKED_PLAYLISTS = {
+  collection: [
+    { id: 11, title: "Liked Playlist 1", track_count: 6, artwork_url: null, permalink_url: "https://soundcloud.com/otherdj/sets/liked-playlist-1", user: { username: "otherdj" } },
+    { id: 12, title: "Liked Playlist 2", track_count: 6, artwork_url: null, permalink_url: "https://soundcloud.com/otherdj/sets/liked-playlist-2", user: { username: "otherdj" } },
+  ],
+  total: 2,
+};
+
 /**
  * A title long enough that it cannot fit a 360px row alongside the artwork
  * and the download chip. Real playlists are full of titles this long
@@ -796,6 +805,9 @@ export async function mockApi(page: Page): Promise<void> {
     }
     if (method === "GET" && path === "/api/likes/paged") {
       return route.fulfill(json(FAKE_LIKES_PAGED));
+    }
+    if (method === "GET" && path === "/api/likes/playlists") {
+      return route.fulfill(json(FAKE_LIKED_PLAYLISTS));
     }
     if (method === "GET" && path === "/api/likes") {
       return route.fulfill(

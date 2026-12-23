@@ -24,6 +24,12 @@ export interface PlaylistSummary {
   coverUrl?: string;
 }
 
+/** A playlist the user liked: somebody else's, so it carries its owner. */
+export interface LikedPlaylistSummary extends PlaylistSummary {
+  permalink_url?: string;
+  user?: { username?: string; full_name?: string };
+}
+
 export interface PlaylistDetail {
   id: number;
   title: string;
@@ -58,6 +64,7 @@ export const queryKeys = {
       ? (["playlist-detail", playlistId, "all"] as const)
       : (["playlist-detail", playlistId] as const),
   likes: () => ["likes"] as const,
+  likedPlaylists: () => ["liked-playlists"] as const,
   likesPaged: (cursor: string | null, limit = 50) => ["likes-paged", { cursor, limit }] as const,
   followings: () => ["followings"] as const,
   followers: () => ["followers"] as const,
@@ -125,6 +132,14 @@ export function playlistDetailQueryOptions(playlistId: number, detail?: Playlist
     queryFn: () => apiFetchJson<PlaylistDetail>(`/api/playlists/${playlistId}${suffix}`),
     enabled: playlistId > 0,
     ...timings.playlistDetail,
+  };
+}
+
+export function likedPlaylistsQueryOptions() {
+  return {
+    queryKey: queryKeys.likedPlaylists(),
+    queryFn: () => apiFetchJson<CollectionResponse<LikedPlaylistSummary>>("/api/likes/playlists"),
+    ...timings.playlists,
   };
 }
 
@@ -287,6 +302,10 @@ export function usePlaylistDetailQuery(
 ) {
   const { allAccess, ...overrides } = options ?? {};
   return useQuery({ ...playlistDetailQueryOptions(playlistId, { allAccess }), ...overrides });
+}
+
+export function useLikedPlaylistsQuery(options?: QueryOverrides<CollectionResponse<LikedPlaylistSummary>>) {
+  return useQuery({ ...likedPlaylistsQueryOptions(), ...options });
 }
 
 export function useLikesQuery(options?: QueryOverrides<CollectionResponse<Record<string, unknown>>>) {

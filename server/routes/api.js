@@ -1359,6 +1359,50 @@ router.get('/likes', authenticateUser, instrumentRead('likes'), async (req, res)
 });
 
 /**
+ * GET /api/likes/playlists
+ * Playlists the user has liked: other people's, so never in GET /api/playlists.
+ * Same row shape as that route (numeric id, coverUrl), without tracks; a page
+ * that wants the tracks reads GET /api/playlists/:id.
+ */
+router.get('/likes/playlists', authenticateUser, instrumentRead('liked-playlists'), async (req, res) => {
+  try {
+    const payload = await getCachedUserPayload(
+      'liked-playlists',
+      req.user.id,
+      'default',
+      async () => {
+        // show_tracks defaults to true and would embed every track of every
+        // playlist in the list (see getAllPlaylists).
+        const items = await soundcloudClient.paginate(
+          '/me/likes/playlists',
+          req.accessToken,
+          req.refreshToken,
+          200,
+          { extraParams: { show_tracks: 'false' } }
+        );
+        const collection = items
+          .map((item) => item?.playlist ?? item)
+          .filter((p) => p && p.id != null)
+          .map((p) => {
+            const idNum = typeof p.id === 'string' ? parseInt(p.id, 10) : p.id;
+            return { ...p, id: idNum, coverUrl: p.artwork_url || p.user?.avatar_url || '' };
+          });
+        // paginate() marks a crawl that stopped at its page or time budget;
+        // the page says the list is partial rather than exporting it as whole.
+        return { collection, total: collection.length, truncated: items?.truncated === true };
+      },
+      CACHE_TTL.playlists
+    );
+    // A partial list is answered once, not kept: the next request crawls again.
+    if (payload.truncated) requestCache.invalidateNamespaceForUser('liked-playlists', req.user.id);
+    res.json(payload);
+  } catch (error) {
+    logger.error('Get liked playlists error:', safeError(error));
+    res.status(500).json({ error: 'Failed to get liked playlists' });
+  }
+});
+
+/**
  * GET /api/likes/paged
  * Returns one page of likes with cursor-based pagination
  * Query: limit (default 50), next (optional next_href from previous page)
