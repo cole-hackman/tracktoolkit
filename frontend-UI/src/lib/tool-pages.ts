@@ -225,7 +225,12 @@ const SOURCES: ToolPageSource[] = [
       "Can I unlike, unfollow or remove reposts in bulk?",
     ],
     related: ["/like-manager", "/likes-to-playlist"],
-    screenshot: null,
+    screenshot: {
+      src: "/tools/following-manager.png",
+      alt: "Following Manager in Track Toolkit: a list of followed accounts with five ticked and the Unfollow Selected button below; account names and pictures are blurred",
+      width: 1600,
+      height: 1000,
+    },
   },
   {
     // server/routes/api.js POST /setlists/match and /setlists/playlist;
