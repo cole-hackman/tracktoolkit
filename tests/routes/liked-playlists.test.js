@@ -40,7 +40,7 @@ describe('GET /api/likes/playlists', () => {
     paginate.mockResolvedValue([]);
     const res = await request(app).get('/api/likes/playlists');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ collection: [], total: 0 });
+    expect(res.body).toEqual({ collection: [], total: 0, truncated: false });
     expect(paginate).toHaveBeenCalledWith(
       '/me/likes/playlists', 'at', 'rt', 200, { extraParams: { show_tracks: 'false' } },
     );
@@ -64,6 +64,16 @@ describe('GET /api/likes/playlists', () => {
     await request(app).get('/api/likes/playlists');
     await request(app).get('/api/likes/playlists');
     expect(paginate).toHaveBeenCalledTimes(1);
+  });
+
+  test('a truncated crawl is reported as truncated and not cached', async () => {
+    const partial = [{ id: 1, user: {} }];
+    Object.defineProperty(partial, 'truncated', { value: true });
+    paginate.mockResolvedValue(partial);
+    const first = await request(app).get('/api/likes/playlists');
+    expect(first.body.truncated).toBe(true);
+    await request(app).get('/api/likes/playlists');
+    expect(paginate).toHaveBeenCalledTimes(2);
   });
 
   test('a SoundCloud failure answers a fixed 500', async () => {

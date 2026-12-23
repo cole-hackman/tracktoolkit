@@ -55,6 +55,8 @@ type Phase = "idle" | "loading" | "ready" | "error";
 
 interface BuiltExport {
   sections: LibrarySection[];
+  /** SoundCloud cut the likes crawl short, so the file has only part of them. */
+  likesPartial: boolean;
   trackRows: number;
   playlistCount: number;
   skipped: string[];
@@ -120,7 +122,7 @@ export default function ExportLibraryPage() {
 
   const buildExport = async () => {
     const run = ++runRef.current;
-    const targets = chosen;
+    const targets = exportable;
     const total = targets.length + (includeLikes ? 1 : 0);
     setPhase("loading");
     setBuilt(null);
@@ -134,10 +136,12 @@ export default function ExportLibraryPage() {
     };
 
     let likes: ExportTrack[] | null = null;
+    let likesPartial = false;
     if (includeLikes) {
       try {
         const data = await queryClient.ensureQueryData(likesQueryOptions());
         likes = likesToTracks(normalizeLikesCollection((data.collection || []) as never));
+        likesPartial = (data as { truncated?: boolean }).truncated === true;
       } catch (err) {
         console.error("Library export: likes failed:", err);
         skipped.push("Liked tracks");
@@ -193,6 +197,7 @@ export default function ExportLibraryPage() {
     }
     setBuilt({
       sections,
+      likesPartial,
       trackRows: sections.reduce((sum, section) => sum + section.tracks.length, 0),
       playlistCount,
       skipped,
@@ -210,9 +215,20 @@ export default function ExportLibraryPage() {
   };
 
   const isLoading = phase === "loading";
-  const nothingChosen = !includeLikes && chosen.length === 0;
+  // The picker lists what will be exported, so it waits for every list the
+  // scope needs, and a list that failed to load is never exported unseen.
+  const needsMine = scope !== "liked";
+  const needsLiked = scope !== "mine";
+  const listLoading =
+    (needsMine && playlistsQuery.isLoading) || (needsLiked && likedPlaylistsQuery.isLoading);
+  const listError = scope === "liked" ? likedPlaylistsQuery.isError : playlistsQuery.isError;
+  const likedTruncated =
+    (likedPlaylistsQuery.data as { truncated?: boolean } | undefined)?.truncated === true;
+  const playlistsUsable = !listLoading && !listError;
+  const exportable = playlistsUsable ? chosen : [];
+  const nothingChosen = !includeLikes && exportable.length === 0;
   const playlistWord = (n: number) => `${n.toLocaleString()} playlist${n === 1 ? "" : "s"}`;
-  const summary = [includeLikes ? "liked tracks" : null, chosen.length > 0 ? playlistWord(chosen.length) : null]
+  const summary = [includeLikes ? "liked tracks" : null, exportable.length > 0 ? playlistWord(exportable.length) : null]
     .filter(Boolean)
     .join(" and ");
 
@@ -230,7 +246,7 @@ export default function ExportLibraryPage() {
       <div className="space-y-6">
         {phase === "ready" && built ? (
           <ResultPanel
-            status={built.skipped.length > 0 ? "partial" : "success"}
+            status={built.skipped.length > 0 || built.likesPartial ? "partial" : "success"}
             title={`${built.trackRows.toLocaleString()} row${built.trackRows === 1 ? "" : "s"} ready`}
             description={
               [
@@ -241,6 +257,11 @@ export default function ExportLibraryPage() {
                 .join(" and ") + "."
             }
           >
+            {built.likesPartial ? (
+              <p className="mb-3 text-sm font-medium">
+                SoundCloud stopped before returning every liked track, so the file has only part of them.
+              </p>
+            ) : null}
             {built.skipped.length > 0 ? (
               <div className="mb-3 text-sm">
                 <p className="font-medium">
@@ -266,6 +287,8 @@ export default function ExportLibraryPage() {
           </InlineAlert>
         ) : null}
 
+        {/* Locked while a run is loading: a change here would cancel it. */}
+        <fieldset disabled={isLoading} className="m-0 min-w-0 space-y-6 border-0 p-0">
         <Panel title="Liked tracks">
           <SelectableRow
             as="div"
@@ -293,7 +316,12 @@ export default function ExportLibraryPage() {
                 resetResult();
               }}
             />
-            {likedPlaylistsQuery.isError && scope !== "mine" ? (
+            {likedTruncated && needsLiked ? (
+              <InlineAlert variant="warning">
+                SoundCloud stopped before returning every playlist you liked, so some are missing from this list.
+              </InlineAlert>
+            ) : null}
+            {likedPlaylistsQuery.isError && scope === "all" ? (
               <InlineAlert variant="warning">
                 Couldn&apos;t load the playlists you liked. Playlists you made are still listed.
               </InlineAlert>
@@ -304,8 +332,8 @@ export default function ExportLibraryPage() {
               showBulkSelect
               selectedIds={chosen.map((p) => Number(p.id))}
               onChange={handleSelection}
-              loading={playlistsQuery.isLoading || (scope === "liked" && likedPlaylistsQuery.isLoading)}
-              loadError={scope === "liked" ? likedPlaylistsQuery.isError : playlistsQuery.isError}
+              loading={listLoading}
+              loadError={listError}
               onRetry={() => {
                 playlistsQuery.refetch();
                 likedPlaylistsQuery.refetch();
@@ -326,6 +354,8 @@ export default function ExportLibraryPage() {
           </div>
         </Panel>
 
+        </fieldset>
+
         <Panel title="Export">
           <p className="text-sm text-muted-foreground">
             {nothingChosen
@@ -341,7 +371,7 @@ export default function ExportLibraryPage() {
             />
           ) : null}
           <ActionBar>
-            <Button onClick={buildExport} disabled={isLoading || nothingChosen}>
+            <Button onClick={buildExport} disabled={isLoading || listLoading || nothingChosen}>
               {isLoading ? "Loading…" : phase === "ready" ? "Rebuild export" : "Build export"}
             </Button>
             {isLoading ? (
