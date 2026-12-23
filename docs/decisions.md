@@ -2,6 +2,14 @@
 
 Settled choices agents must not undo. Moved word for word from the Decisions section of docs/internal/STATE.md (64 entries on 2026-11-12; the three newest sections on 2026-12-22). Equally binding as if they were still in the state file. New decisions go at the top.
 
+### From the 2026-12-23 split-by-genre session
+- **Split by Genre is admin-only for now, takes likes or one playlist, and
+  groups by family with a subgenre switch** (Cole, 2026-12-23). It only
+  creates new private playlists and never changes the source; grouping is
+  the rule table in `genre-canon.js`, genre field first and then tags, with
+  no model and no guessing from titles. Detail:
+  `.claude/rules/genre-split.md`.
+
 ### From the 2026-12-23 landing and tool-pages session
 - **The home page's features grid has 15 cards** (Cole, 2026-12-23): Export,
   Playlist Cloner and Playlist Compare were added at his request (#161, #163).

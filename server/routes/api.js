@@ -1,7 +1,7 @@
 import express from 'express';
 import { soundcloudClient, fetchWithTimeout } from '../lib/soundcloud-client.js';
 import prisma from '../lib/prisma.js';
-import { createUserLimiter, heavyOperationRateLimiter, libraryReadRateLimiter, playlistCoversLimiter, sortCommitLimiter, trackStreamLimiter } from '../middleware/rateLimiter.js';
+import { createUserLimiter, genreClassifyLimiter, genreSplitLimiter, heavyOperationRateLimiter, libraryReadRateLimiter, playlistCoversLimiter, sortCommitLimiter, trackStreamLimiter } from '../middleware/rateLimiter.js';
 import { requireCanDownload } from '../middleware/download-access.js';
 import { adminAuth } from '../middleware/adminAuth.js';
 import { authenticateUser } from '../middleware/auth.js';
@@ -106,8 +106,11 @@ import {
   validateSortApply,
   validateSortUnlike,
   validateTrackStream,
+  validateGenreClassify,
+  validateGenreSplit,
 } from '../middleware/validation.js';
 import { buildSetlistDescription, dedupeTracks } from '../lib/setlist.js';
+import { classifyTracks, planGroupParts } from '../lib/genre-split.js';
 import { planSortApply, sortOverflowTitle, SORT_DEFAULT_DESCRIPTION } from '../lib/sort-likes.js';
 import { canonicalSoundCloudUrl, extractSecretToken, stripSecretToken } from '../lib/secret-link.js';
 const router = express.Router();
@@ -3603,6 +3606,161 @@ router.get('/tracks/:id/stream', authenticateUser, adminAuth, validateTrackStrea
     const mapped = scErrorResponse(error, { writeAttempted: false });
     if (mapped) return res.status(mapped.status).json(mapped.body);
     res.status(500).json({ error: 'Failed to get a stream for this track' });
+  }
+});
+
+/**
+ * Split by genre (admin-only for now, like Sort Likes; see
+ * .claude/rules/genre-split.md).
+ *
+ * POST /api/genres/classify — which group each track belongs to, from its
+ * `genre` and `tag_list` text. Pure: no SoundCloud call, nothing stored. The
+ * rules live on the server so the browser never carries a second copy.
+ */
+router.post('/genres/classify', authenticateUser, adminAuth, validateGenreClassify, genreClassifyLimiter, (req, res) => {
+  res.json(classifyTracks(req.body.tracks));
+});
+
+const SPLIT_DESCRIPTION = 'Split by genre';
+const SPLIT_NOTHING_AVAILABLE = 'None of these tracks can be played on SoundCloud any more';
+const SPLIT_GROUP_FAILED = 'SoundCloud refused this playlist';
+
+/**
+ * POST /api/playlists/split — create one new private playlist per group.
+ * Body: { groups: [{ title, trackIds }], source?, run? }
+ *
+ * Only ever creates: it never writes to a playlist that existed before the
+ * call and never unlikes, so the source is untouched whatever happens.
+ *
+ * Every id is read back first; one SoundCloud no longer serves (deleted, or
+ * blocked where the user is) is counted as `missing` instead of silently
+ * shortening a playlist. Groups are written in order, one playlist at a
+ * time, a group past 500 tracks as "(i/n)" parts. One row per group:
+ *   created      every part exists;
+ *   failed       with a fixed phrase, and any playlists that do exist
+ *                (`incomplete` marks a half-filled one). Later groups still run;
+ *   not_started  the rate limit or an outage stopped the run before it.
+ * Always 200 once the read succeeded: the rows are the answer.
+ */
+router.post('/playlists/split', authenticateUser, adminAuth, validateGenreSplit, genreSplitLimiter, markRunStart('split-by-genre'), async (req, res) => {
+  const elapsed = startOperationTimer();
+  const { groups, source = null } = req.body;
+  let writeAttempted = false;
+  const results = [];
+  try {
+    const found = new Set();
+    const allIds = [...new Set(groups.flatMap((g) => g.trackIds))];
+    const tracksRead = [];
+    await mapWithConcurrency(splitIntoChunks(allIds, 50), SC_READ_CONCURRENCY, async (ids) => {
+      const got = await soundcloudClient.getTracksByIds(req.accessToken, req.refreshToken, ids);
+      for (const track of got) {
+        const id = extractNumericId(track?.id ?? track?.urn);
+        if (id != null && track.access !== 'blocked') {
+          found.add(id);
+          tracksRead.push(track);
+        }
+      }
+    });
+    harvestTracks(tracksRead);
+
+    let stopped = null;
+    for (const group of groups) {
+      const available = group.trackIds.filter((id) => found.has(id));
+      const row = {
+        title: group.title,
+        status: 'not_started',
+        playlists: [],
+        added: 0,
+        missing: group.trackIds.length - available.length,
+      };
+      results.push(row);
+      if (stopped) continue;
+      if (available.length === 0) {
+        row.status = 'failed';
+        row.error = SPLIT_NOTHING_AVAILABLE;
+        continue;
+      }
+      try {
+        for (const part of planGroupParts(group.title, available)) {
+          if (writeAttempted) await sleep(SC_PLAYLIST_PACING_MS);
+          writeAttempted = true;
+          const created = await createPlaylistFromTrackIds(
+            req.accessToken, req.refreshToken, part.trackIds, part.title, SPLIT_DESCRIPTION, { sharing: 'private' },
+          );
+          row.playlists.push({
+            id: created.id,
+            title: part.title,
+            permalink_url: created.permalink_url ?? null,
+            trackCount: part.trackIds.length,
+            trackIds: part.trackIds,
+          });
+          row.added += part.trackIds.length;
+        }
+        row.status = 'created';
+      } catch (error) {
+        logger.error('Split by genre group error:', safeError(error));
+        const partial = error?.partialPlaylist;
+        if (partial) {
+          row.playlists.push({
+            id: partial.id,
+            title: partial.title,
+            permalink_url: partial.permalink_url ?? null,
+            trackCount: partial.tracksWritten,
+            incomplete: true,
+          });
+          row.added += partial.tracksWritten;
+        }
+        row.status = 'failed';
+        row.error = scItemErrorText(error, SPLIT_GROUP_FAILED);
+        const kind = classifyScError(error);
+        if (kind === 'rate_limited' || kind === 'upstream_unavailable') stopped = kind;
+      }
+    }
+
+    if (writeAttempted) invalidatePlaylistState(req.user.id);
+    const made = results.flatMap((r) => r.playlists);
+    const count = (status) => results.filter((r) => r.status === status).length;
+    logOperation({
+      req,
+      action: 'split-by-genre',
+      itemCount: made.length,
+      trackCount: results.reduce((sum, r) => sum + r.added, 0),
+      status: made.length > 0 ? 'success' : 'error',
+      durationMs: elapsed(),
+      playlistIds: made.map((p) => p.id),
+      trackIds: made.flatMap((p) => p.trackIds ?? []),
+      ...(made.length === 0 && { errorCode: stopped ? `SPLIT_${stopped.toUpperCase()}` : 'SPLIT_NOTHING_CREATED' }),
+      metadata: {
+        source,
+        groups: groups.length,
+        created: count('created'),
+        failed: count('failed'),
+        notStarted: count('not_started'),
+        missing: results.reduce((sum, r) => sum + r.missing, 0),
+      },
+    });
+    res.json({
+      results: results.map((r) => ({
+        ...r,
+        playlists: r.playlists.map(({ trackIds: _ids, ...rest }) => rest),
+      })),
+      rateLimited: stopped === 'rate_limited',
+      stopped: stopped !== null,
+    });
+  } catch (error) {
+    // Only the read of the track ids throws here: nothing was written.
+    logger.error('Split by genre error:', safeError(error));
+    logOperation({
+      req,
+      action: 'split-by-genre',
+      status: 'error',
+      durationMs: elapsed(),
+      errorCode: error?.code || error?.name || 'SPLIT_READ_FAILED',
+      metadata: { source, groups: groups.length },
+    });
+    const mapped = scErrorResponse(error, { writeAttempted: false });
+    if (mapped) return res.status(mapped.status).json(mapped.body);
+    res.status(500).json({ error: 'Failed to check the tracks. Nothing was created.' });
   }
 });
 
