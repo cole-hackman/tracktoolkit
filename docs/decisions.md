@@ -166,6 +166,11 @@ Settled choices agents must not undo. Moved word for word from the Decisions sec
   CSP is the enforcement, and `tests/security-headers.test.js` fails if a host
   is added back. Measuring usage happens in `OperationLog`, which is ours and
   is disclosed.
+  **Changed by Cole, 2026-12-22:** PostHog usage analytics is on, with no
+  session recording. It is bundled (`frontend-UI/src/lib/analytics.ts`), so
+  still no third-party *script*: the CSP gains only a `connect-src` host, and
+  the privacy page, FAQ and README say so. Everything else here stands: no
+  other analytics, no tag manager, no widget or font CDN, no recording.
 - **Feedback lives at `/feedback` and is stored in Postgres and nowhere else.**
   No email delivery, no webhook, no third-party form widget. It requires login
   by decision, which is what lets the write path use a honeypot and a per-user

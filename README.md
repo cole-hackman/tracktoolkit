@@ -74,7 +74,7 @@ Save it as docs/media/demo.gif (keep under 5MB) and replace this comment with:
 - **Convert between likes and playlists** in either direction, or build a playlist from your feed
 - **Export** likes, playlists, followings, and reposts as TXT or CSV
 - **Your SoundCloud tokens never reach the browser** — an OAuth2 + PKCE proxy holds them, AES-256-GCM-encrypted at rest
-- **No third-party scripts** — no analytics, tag manager, widget, or font CDN on the page
+- **No third-party scripts** — no tag manager, widget, or font CDN on the page; usage analytics (PostHog) is bundled, with no session recording
 - **Account-safe by design** — follow automation is hard-capped server-side so users can't get flagged
 
 <details>
@@ -124,7 +124,7 @@ flowchart LR
   OAuth2 + PKCE proxy: the browser never sees SoundCloud tokens. Tokens are
   AES-256-GCM-encrypted at rest in Postgres, and every SoundCloud call is made
   server-side with the user's decrypted token.
-- **Nothing third-party on the page.** No analytics, no tag manager, no widget
+- **No third-party script on the page.** No tag manager, no widget
   or font CDN — the CSP names no third-party script, style or font source. The
   threat model, CSRF layering, and session-lifetime limitations are written up
   in [docs/SECURITY.md](docs/SECURITY.md).

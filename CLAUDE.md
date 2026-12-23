@@ -66,9 +66,9 @@ E2E_PORT=4211 npm --prefix frontend-UI run test:e2e   # runs against frontend-UI
   no Next API routes. A `"use client"` page cannot export metadata, so a
   public route's title, description and canonical go in a sibling server
   `layout.tsx`; inside `(app)` (noindex) `usePageTitle` sets the title.
-- **No third-party scripts and no analytics, at all** (decision 2026-09-22).
-  The CSP in `server/middleware/security.js` is the enforcement and
-  `tests/security-headers.test.js` fails if a host is added.
+- **No third-party scripts**, and one analytics service: PostHog, bundled via
+  `src/lib/analytics.ts`, no session recording (Cole, 2026-12-22). The CSP
+  is the enforcement; `tests/security-headers.test.js` fails on a new host.
 - `docs/api.json` is SoundCloud's upstream OpenAPI spec, not this app's. This
   app's routes: `grep -n "router\." server/routes/*.js`.
 - The Chrome extension lives in the private repo `tracktoolkit-extension`.
