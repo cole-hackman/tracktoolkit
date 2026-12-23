@@ -39,8 +39,10 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 /**
  * A playlist's cover. Its own artwork when it has one; otherwise a 2x2 grid
  * of its first four tracks' artwork (one track's when it has fewer than
- * four). Until those arrive, and if they never do, it shows what it always
- * showed: the owner's avatar.
+ * four). While those are on their way it is a plain grey tile; the owner's
+ * avatar is only for a playlist with no usable track artwork, or a read that
+ * failed. (It used to show the avatar while loading, which read as "this is
+ * the cover" for the seconds the first request takes.)
  *
  * Decorative: every use sits next to the playlist's title, so the images
  * carry no alt text and the box is hidden from assistive technology.
@@ -74,17 +76,18 @@ export function PlaylistCover({ playlist, size, className }: PlaylistCoverProps)
   }, [own, seen]);
 
   const id = typeof playlist.id === "string" ? Number(playlist.id) : playlist.id;
-  const { data: tiles } = usePlaylistCoverTiles(id, !own && seen);
+  const { data: tiles, isSuccess, isError } = usePlaylistCoverTiles(id, !own && seen);
   const layout = own ? null : coverLayout(tiles);
+  const loading = !own && !isSuccess && !isError;
 
   return (
     <span
       ref={ref}
       aria-hidden="true"
-      data-cover={layout?.kind ?? (own ? "own" : "placeholder")}
-      className={cn("block shrink-0 overflow-hidden bg-muted", className)}
+      data-cover={loading ? "loading" : (layout?.kind ?? (own ? "own" : "placeholder"))}
+      className={cn("block shrink-0 overflow-hidden bg-muted", loading && "motion-safe:animate-pulse", className)}
     >
-      {layout?.kind === "grid" ? (
+      {loading ? null : layout?.kind === "grid" ? (
         <span className="grid h-full w-full grid-cols-2 grid-rows-2">
           {layout.tiles.map((src, index) => (
             <img
