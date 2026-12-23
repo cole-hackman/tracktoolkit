@@ -1,14 +1,15 @@
 # STATE (rewritten 2026-12-22; older entries in `docs/log/2026-12.md`)
 
 ## Now
-- Live code is `eb7c190` (#148, portrait demo loop on the landing page);
-  `/health` showed that commit on 2026-12-23 00:12 UTC.
+- Last code merge is #129 (2026-12-22); `/health` names the live commit.
 - CLAUDE.md is a 150-line brief with detail in `.claude/rules/` (#149).
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%. The
   experiment has not started: nothing in its pre-registration has been run
   against production.
-- Open PR #129 (PostHog) contradicts the no-analytics decision. Do not merge
-  or build on it without Cole.
+- PostHog code is merged (#129, at Cole's request) but **off**: the deploy
+  build sets no `NEXT_PUBLIC_POSTHOG_KEY`, and the CSP allows no PostHog
+  host. Turning it on reverses the no-analytics decision and makes the
+  privacy page false until it is rewritten. That step is Cole's.
 
 ## Next
 1. **Experiment 1 (Cole):** look at `/dashboard/?first-run=preview` at your
@@ -46,7 +47,6 @@ All settled decisions are in `docs/decisions.md` and are binding. Newest:
 - CLAUDE.md stays the one brief, now 150 lines with detail in
   `.claude/rules/` (Cole, 2026-12-22).
 - The landing page has a product loop with sample data (Cole, 2026-12-22).
-- Growth genre focus offers 28 taxonomy families (Cole, 2026-12-20).
 
 ## Landmines
 Full list: `docs/internal/LANDMINES.md`. For the work above:
