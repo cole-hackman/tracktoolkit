@@ -103,7 +103,12 @@ const SOURCES: ToolPageSource[] = [
     ],
     subjectOf: ["Can I merge playlists with more than 500 tracks?"],
     related: ["/likes-to-playlist", "/set-to-playlist"],
-    screenshot: null,
+    screenshot: {
+      src: "/tools/combine-playlists.png",
+      alt: "Combine Playlists in Track Toolkit: two playlists ticked in the list, with the total track count and the new playlist name beside it",
+      width: 1600,
+      height: 1000,
+    },
   },
   {
     // server/routes/api.js POST /playlists/from-likes; app/(app)/likes-to-playlist/page.tsx
@@ -138,7 +143,12 @@ const SOURCES: ToolPageSource[] = [
     ],
     subjectOf: [],
     related: ["/combine", "/like-manager"],
-    screenshot: null,
+    screenshot: {
+      src: "/tools/likes-to-playlist.png",
+      alt: "Likes to Playlist in Track Toolkit: liked tracks filtered by a search, eleven ticked, with the new playlist name beside the list",
+      width: 1600,
+      height: 1000,
+    },
   },
   {
     // server/routes/api.js POST /likes/tracks/bulk-unlike; app/(app)/like-manager/page.tsx
@@ -173,7 +183,12 @@ const SOURCES: ToolPageSource[] = [
     ],
     subjectOf: ["Can I unlike, unfollow or remove reposts in bulk?"],
     related: ["/likes-to-playlist", "/following-manager"],
-    screenshot: null,
+    screenshot: {
+      src: "/tools/like-manager.png",
+      alt: "Like Manager in Track Toolkit: a list of liked tracks with six ticked and the Unlike Selected button below",
+      width: 1600,
+      height: 1000,
+    },
   },
   {
     // server/routes/api.js POST /followings/bulk-unfollow; app/(app)/following-manager/page.tsx
@@ -248,7 +263,12 @@ const SOURCES: ToolPageSource[] = [
     ],
     subjectOf: ["What is Set → Playlist?"],
     related: ["/combine", "/likes-to-playlist"],
-    screenshot: null,
+    screenshot: {
+      src: "/tools/set-to-playlist.png",
+      alt: "Set to Playlist in Track Toolkit: a pasted DJ set tracklist, a playlist name and the Find on SoundCloud button",
+      width: 1600,
+      height: 1000,
+    },
   },
 ];
 
