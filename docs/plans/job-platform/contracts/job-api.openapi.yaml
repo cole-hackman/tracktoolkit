@@ -1,0 +1,274 @@
+# CONTRACT C2: the job API, browser to web app.
+#
+# Served by the existing Express app on the same origin. Every route is
+# `authenticateUser, validator, limiter, handler`. Every validated field leads
+# with a whole-value check. Error bodies carry a fixed `code` and a fixed
+# phrase, never an upstream message.
+openapi: 3.1.0
+info:
+  title: Track Toolkit job API
+  version: 1.0.0-proposed
+servers:
+  - url: https://tracktoolkit.com
+security:
+  - sessionCookie: []
+paths:
+  /api/jobs:
+    post:
+      summary: Submit a job
+      description: >
+        Inserts the job, its items and one outbox row in one transaction.
+        Idempotent on (user, clientRunId): a repeated submit returns the job
+        that exists, with 200. The route is offered to an account only while
+        the flag for the job's kind is on for it (cutover.md); otherwise 404,
+        and the page uses the inline route.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobSubmission' }
+      responses:
+        '201':
+          description: Created
+          content: { application/json: { schema: { $ref: '#/components/schemas/JobEnvelope' } } }
+        '200':
+          description: This clientRunId was already submitted; the existing job
+          content: { application/json: { schema: { $ref: '#/components/schemas/JobEnvelope' } } }
+        '400': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/Refused' }
+        '409':
+          description: >
+            A guard refused the job before anything was written
+            (PLAYLIST_TOO_LARGE, PLAYLIST_READ_INCOMPLETE, NOT_FOLLOWED,
+            JOB_LIMIT_REACHED).
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/Refused' }
+    get:
+      summary: The caller's unfinished jobs
+      description: For a page that was closed and reopened. `active=1` is required.
+      parameters:
+        - { name: active, in: query, required: true, schema: { type: string, enum: ['1'] } }
+      responses:
+        '200':
+          description: Queued, running and parked jobs, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+  /api/jobs/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/JobId' }
+    get:
+      summary: One job, with a page of its item results
+      parameters:
+        - { name: afterSeq, in: query, schema: { type: integer, minimum: -1, default: -1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        '200':
+          description: The job
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job, items]
+                properties:
+                  job: { $ref: '#/components/schemas/Job' }
+                  items: { type: array, items: { $ref: '#/components/schemas/ItemResult' } }
+                  nextAfterSeq: { type: [integer, 'null'] }
+        '404': { $ref: '#/components/responses/Refused' }
+  /api/jobs/{id}/events:
+    parameters:
+      - { $ref: '#/components/parameters/JobId' }
+      - name: Last-Event-ID
+        in: header
+        description: Resume after this event id (a job_events.id).
+        schema: { type: string, pattern: '^[0-9]{1,18}$' }
+    get:
+      summary: Progress as server-sent events
+      description: >
+        `text/event-stream`, with response compression switched off for this
+        route (the app compresses every other response, which would buffer the
+        stream). Each event's `id` is a job_events.id and its `event` is one of
+        state, progress, parked, eta, done; `data` is JSON as in JobEvent. The
+        stream ends after `done`. A comment line is sent every 15 seconds so
+        proxies keep the connection.
+
+        Session rule: while the stream is open the server stamps
+        jobs.client_seen_at. For a session-bound job that stamp is what lets a
+        worker keep writing.
+      responses:
+        '200':
+          description: The event stream
+          content: { text/event-stream: { schema: { type: string } } }
+        '404': { $ref: '#/components/responses/Refused' }
+  /api/jobs/{id}/cancel:
+    parameters:
+      - { $ref: '#/components/parameters/JobId' }
+    post:
+      summary: Ask for a job to stop
+      description: >
+        Sets cancel_requested_at. Items already sent stay as they are; the
+        rest become `skipped`. Cancelling a finished job is a 202 that changes
+        nothing.
+      responses:
+        '202':
+          description: Accepted
+          content: { application/json: { schema: { $ref: '#/components/schemas/JobEnvelope' } } }
+        '404': { $ref: '#/components/responses/Refused' }
+components:
+  securitySchemes:
+    sessionCookie: { type: apiKey, in: cookie, name: session }
+  parameters:
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+  responses:
+    Refused:
+      description: A fixed code and phrase
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Kind:
+      type: string
+      enum: [bulk_unfollow, bulk_unlike, bulk_unrepost, bulk_like, likes_to_playlist, playlist_clone, playlist_merge]
+    JobSubmission:
+      type: object
+      additionalProperties: false
+      required: [kind, clientRunId, params]
+      properties:
+        kind: { $ref: '#/components/schemas/Kind' }
+        clientRunId:
+          description: The run id the browser already makes for every bulk action (cutover.md).
+          type: string
+          pattern: '^[A-Za-z0-9_-]{16,64}$'
+        params:
+          description: >
+            The body the kind's inline route takes today, with the same
+            validation, except that id lists are not capped at 100. The cap
+            per kind is a server setting published at GET /api/auth/me.
+          oneOf:
+            - { $ref: '#/components/schemas/TrackIdsParams' }
+            - { $ref: '#/components/schemas/UserIdsParams' }
+            - { $ref: '#/components/schemas/RepostParams' }
+            - { $ref: '#/components/schemas/LikesToPlaylistParams' }
+            - { $ref: '#/components/schemas/CloneParams' }
+            - { $ref: '#/components/schemas/MergeParams' }
+    TrackIdsParams:
+      type: object
+      additionalProperties: false
+      required: [trackIds]
+      properties:
+        trackIds: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Id' } }
+    UserIdsParams:
+      type: object
+      additionalProperties: false
+      required: [userIds]
+      properties:
+        userIds: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Id' } }
+    RepostParams:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, resourceType]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              resourceType: { type: string, enum: [track, playlist] }
+    LikesToPlaylistParams:
+      type: object
+      additionalProperties: false
+      required: [trackIds]
+      properties:
+        trackIds: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Id' } }
+        title: { type: string, maxLength: 100 }
+        targetPlaylistId: { $ref: '#/components/schemas/Id' }
+    CloneParams:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: { type: string, description: 'A SoundCloud playlist URL. A secret-link token is used for the read and is not stored.' }
+        title: { type: string, maxLength: 100 }
+    MergeParams:
+      type: object
+      additionalProperties: false
+      required: [sourcePlaylistIds]
+      properties:
+        sourcePlaylistIds: { type: array, minItems: 2, maxItems: 20, items: { $ref: '#/components/schemas/Id' } }
+        targetPlaylistId: { $ref: '#/components/schemas/Id' }
+        deleteAfterMerge: { type: boolean }
+        title: { type: string, maxLength: 100 }
+    Id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+    JobEnvelope:
+      type: object
+      required: [job]
+      properties:
+        job: { $ref: '#/components/schemas/Job' }
+    Job:
+      type: object
+      required: [id, kind, state, counts, sessionBound, createdAt, deadlineAt]
+      properties:
+        id: { type: string }
+        kind: { $ref: '#/components/schemas/Kind' }
+        state: { type: string, enum: [queued, running, parked, succeeded, partial, failed, cancelled] }
+        stateReason: { type: [string, 'null'], description: 'A fixed code from schema.sql, "State reasons".' }
+        sessionBound:
+          type: boolean
+          description: 'Session rule: true means this job stops if the page is closed, and the page must say so before the user confirms.'
+        counts:
+          type: object
+          required: [total, applied, noop, failed, unknown, skipped]
+          properties:
+            total: { type: integer }
+            applied: { type: integer }
+            noop: { type: integer }
+            failed: { type: integer }
+            unknown: { type: integer }
+            skipped: { type: integer }
+        parkedUntil: { type: [string, 'null'], format: date-time }
+        promisedFinishAt: { type: [string, 'null'], format: date-time }
+        deadlineAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: [string, 'null'], format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        result:
+          description: Present on a finished playlist job. Ids only; the page reads titles as it does today.
+          type: object
+          properties:
+            playlistIds: { type: array, items: { $ref: '#/components/schemas/Id' } }
+            deletedPlaylistIds: { type: array, items: { $ref: '#/components/schemas/Id' } }
+    ItemResult:
+      type: object
+      required: [seq, op, state]
+      properties:
+        seq: { type: integer }
+        op: { type: string }
+        targetId: { type: [integer, 'null'] }
+        state: { type: string, enum: [pending, in_flight, applied, noop, failed, unknown, skipped] }
+        errorCode: { type: [string, 'null'] }
+    JobEvent:
+      description: The `data` of one server-sent event.
+      type: object
+      required: [state, counts]
+      properties:
+        state: { type: string }
+        stateReason: { type: [string, 'null'] }
+        counts: { $ref: '#/components/schemas/Job/properties/counts' }
+        parkedUntil: { type: [string, 'null'], format: date-time }
+        promisedFinishAt: { type: [string, 'null'], format: date-time }
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: A fixed phrase. }
+        code: { type: string }

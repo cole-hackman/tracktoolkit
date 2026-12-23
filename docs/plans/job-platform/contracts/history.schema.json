@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tracktoolkit.com/contracts/history.schema.json",
+  "title": "History record (contract C7)",
+  "description": "One JSON object per line. Workers (through a sink that exists only in test builds), the simulator, the fault injector and the checker each append records; the checker reads them all. `t` is Unix nanoseconds on the writer's own clock, so records from different sources are ordered only by what they describe, never by `t` alone. Ids only.",
+  "type": "object",
+  "required": ["t", "src", "type"],
+  "properties": {
+    "t": { "type": "integer", "minimum": 0 },
+    "src": { "enum": ["worker", "sim", "nemesis", "checker"] },
+    "type": { "enum": ["intent", "settle", "apply", "fault", "final"] }
+  },
+  "oneOf": [
+    {
+      "title": "intent: a worker is about to send an attempt. Written after the item row was committed as in_flight and before the HTTP call.",
+      "required": ["job", "seq", "op", "acct", "fence", "attempt"],
+      "properties": {
+        "src": { "const": "worker" },
+        "type": { "const": "intent" },
+        "job": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "op": { "enum": ["like", "unlike", "unfollow", "unrepost", "playlist_create", "playlist_put", "playlist_delete"] },
+        "acct": { "type": "integer" },
+        "target": { "type": ["integer", "null"] },
+        "fence": { "type": "integer", "minimum": 1 },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "worker": { "type": "string" }
+      }
+    },
+    {
+      "title": "settle: a worker recorded an item's outcome. Written only when the fenced update changed a row.",
+      "required": ["job", "seq", "state"],
+      "properties": {
+        "src": { "const": "worker" },
+        "type": { "const": "settle" },
+        "job": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 0 },
+        "state": { "enum": ["applied", "noop", "failed", "unknown", "pending", "skipped"] },
+        "http": { "type": "integer" },
+        "fence": { "type": "integer", "minimum": 1 },
+        "created": { "description": "For playlist_create: the id of the playlist adopted or created.", "type": "integer" }
+      }
+    },
+    {
+      "title": "apply: the simulator handled a write.",
+      "required": ["req", "acct", "op", "applied", "delivered"],
+      "properties": {
+        "src": { "const": "sim" },
+        "type": { "const": "apply" },
+        "req": { "type": "string" },
+        "acct": { "type": "integer" },
+        "op": { "type": "string" },
+        "target": { "type": ["integer", "null"] },
+        "applied": { "type": "boolean" },
+        "effective": { "type": "boolean" },
+        "apply_seq": { "type": ["integer", "null"] },
+        "delivered": { "type": "boolean" },
+        "status": { "type": "integer" }
+      }
+    },
+    {
+      "title": "fault: the injector started or stopped a fault.",
+      "required": ["kind", "phase"],
+      "properties": {
+        "src": { "const": "nemesis" },
+        "type": { "const": "fault" },
+        "kind": { "type": "string" },
+        "target": { "type": "string" },
+        "phase": { "enum": ["start", "stop"] },
+        "trial": { "type": "integer" }
+      }
+    },
+    {
+      "title": "final: an account's true state after the run, read from the simulator.",
+      "required": ["acct"],
+      "properties": {
+        "src": { "const": "checker" },
+        "type": { "const": "final" },
+        "acct": { "type": "integer" },
+        "likes": { "type": "array", "items": { "type": "integer" } },
+        "followings": { "type": "array", "items": { "type": "integer" } },
+        "reposts": { "type": "array", "items": { "type": "string", "pattern": "^(track|playlist):[0-9]+$" } },
+        "playlists": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "integer" } }
+        }
+      }
+    }
+  ],
+  "$comment": "What the checker reports from these, and the words to use for it: LOST is an item settled applied or noop whose effect is absent from the final state, or an item of a finished job with no terminal settle. DUPLICATED is more than one effective apply for one item. UNEXPECTED is a difference in the final state that no item explains. A repeated call that changed nothing (effective false) is REDUNDANT and reported apart: it costs allowance but is not a duplicate effect."
+}

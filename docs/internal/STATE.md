@@ -3,9 +3,9 @@
 ## Now
 - Last code merge is #156 (2026-12-23), Export Library (`/export/library`,
   `GET /api/likes/playlists`): live, signed-in flow not yet run by Cole.
-- **Job platform, phase one** (read `docs/plans/job-platform/README.md` in
-  #159): #158 instruments the bulk routes and adds the baseline SQL; #159 is
-  the ten contracts. Both wait for Cole; nothing is live or measured.
+- **Job platform, phase one** (read `docs/plans/job-platform/README.md`): the
+  ten contracts are merged (#159; nine decisions in `docs/decisions.md`).
+  #158, instrumentation and baseline SQL, waits for Cole; nothing is live.
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%; nothing
   in its pre-registration has been run against production.
 - PostHog is built in, recording off (Cole, 2026-12-22); it sends nothing
@@ -13,8 +13,8 @@
 
 ## Next
 0. **Job platform (Cole):** review #158 (`soundcloud-client.js`, `docs/sql/`),
-   merge, run one Like Manager unlike and check its row; answer the nine
-   questions in #159's README; then run `analysis-job-baseline.sql`.
+   merge, run one Like Manager unlike and check its row; then run
+   `analysis-job-baseline.sql` and fill `baseline.md`.
 1. **Experiment 1 (Cole):** look at `/dashboard/?first-run=preview` at your
    own width; run the baseline query, choose the MDE and fill sections 8, 9
    and 16 of `docs/experiments/2026-11-activation-guided-first-run.md`; then
@@ -43,7 +43,7 @@
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
    Undecided: worktrees `feat-bulk-run` and `feat-home-stats-faq` (clean).
-   Until #158/#159 merge: `feat-job-run-instrumentation`, `docs-job-platform-contracts`.
+   Until #158 merges: `feat-job-run-instrumentation`.
 
 ## Decisions
 All settled decisions are in `docs/decisions.md` and are binding (newest:

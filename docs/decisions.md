@@ -2,6 +2,23 @@
 
 Settled choices agents must not undo. Moved word for word from the Decisions section of docs/internal/STATE.md (64 entries on 2026-11-12; the three newest sections on 2026-12-22). Equally binding as if they were still in the state file. New decisions go at the top.
 
+### From the 2026-12-23 job-platform phase-one session
+All nine decided by Cole on 2026-12-23; the reasons are in
+`docs/plans/job-platform/contracts/`.
+- **Like jobs may not outlive the user's session** until SoundCloud answers;
+  playlist jobs may continue in the background.
+- **Job tables live in the `public` schema as Prisma models**; only the queue
+  library's own tables get a separate schema.
+- **The start marker is an `operation_logs` row with action `read:run-start`**,
+  not a table, a new prefix or a log line.
+- **A background job's deadline is seven days** after submission.
+- **`jobs.params` may hold a playlist title**, the one piece of user text in
+  the job tables.
+- **The export shows `jobs` and `job_items`**; `job_events`, `job_outbox` and
+  `rate_grants` are export exceptions.
+- **The budget API is gRPC** between the Go services.
+- **The token route is protected by its signature only** for now.
+- **Size buckets are frozen only after the size distribution is measured.**
 ### From the 2026-12-20 genre-families session
 - **Growth genre focus offers 28 families and matches through
   `server/lib/genre-canon.js`** against `server/lib/genre-taxonomy.json`
