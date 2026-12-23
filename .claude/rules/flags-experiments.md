@@ -19,6 +19,12 @@ and `server/lib/experiments.js`. The rules that bite:
 - Settings are App Service settings (`FLAG_<KEY>_PERCENT`, `_START`, `_END`,
   `FLAGS_KILL`, `EXPERIMENT_EXCLUDE_IDS`), changed by Cole, never in Bicep,
   so `infra/deploy.sh` removes them. Do not run an infra deploy mid-run.
+- Agents cannot set them (`az webapp config appsettings set` is denied).
+  Hand Cole the command, for example:
+  `az webapp config appsettings set -n tracktoolkit -g rg-tracktoolkit --settings FLAG_GUIDED_FIRST_RUN_PERCENT=10 FLAG_GUIDED_FIRST_RUN_START=2026-12-26T00:00:00Z FLAG_GUIDED_FIRST_RUN_END=2027-01-26T00:00:00Z`.
+  The cohort is `[START, END)` on first login, both ISO-8601 with a zone;
+  saving restarts the app; the readout is `final` only after END + 7 days.
+  Record the dates and percent in the experiment's pre-registration.
 - Every misread fails towards off (`50%` is 0, a date with no zone is no
   start, a bad end closes enrolment, one bad exclude id stops all enrolment,
   an unknown name in `FLAGS_KILL` kills every flag). After a change read the

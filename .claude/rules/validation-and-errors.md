@@ -16,6 +16,8 @@ Adding or changing a route:
 
 - Order: `authenticateUser, validator, limiter, handler` (admin:
   `authenticateUser, adminAuth, …`). Validators run before limiters.
+  bulk-remove, bulk-add and search-tracks still mount the limiter first; do
+  not copy them.
 - Limiters: `heavyOperationRateLimiter` is 20/hour per IP shared by merge,
   clone and every bulk write; bounded reads use `libraryReadRateLimiter`
   (60/hour). A feature that makes many calls per session gets its own

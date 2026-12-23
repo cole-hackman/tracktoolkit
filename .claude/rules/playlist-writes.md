@@ -27,7 +27,9 @@ have deleted, users' tracks. Reasons are commented in
   because SoundCloud's default hides blocked tracks while `track_count`
   counts them: the guard refused 101 of 148 PUTs in production. Everything
   else keeps the default read. A short read that survives all-access is still
-  refused (deleted or private entries; design B is deferred).
+  refused and logs `[playlist-rewrite] refused short read` (deleted or
+  private entries; loosening that, "design B", waits on how often the log
+  shows it).
 - **Appends never write less than the existing list**: `writeGrowingPrefix`
   with `floor = existingIds.length`. A target already over 500 is refused
   with 409 before any write (`assertAppendable`). Users: merge into existing,

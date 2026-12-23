@@ -42,7 +42,7 @@ SoundCloud is named only as the platform.
 - App Service settings set by hand (`FLAG_*`, `FLAGS_KILL`,
   `EXPERIMENT_EXCLUDE_IDS`, `RETENTION_DRY_RUN`) are not in Bicep, and
   `infra/deploy.sh` replaces the whole list: an infra deploy silently removes
-  them. Zip deploys leave settings alone. Only Cole runs `infra/deploy.sh`.
+  them. Settings and infra commands are denied to agents: hand Cole the line.
 - **One worker, pinned** (`infra/main.bicep`), for correctness: the
   revocation classifier, library cache marks, growth ledger and resolve cache
   are per process. A second worker can disconnect a live user.
@@ -94,7 +94,7 @@ Server:
 - `express.json()` is the only body parser: a cross-site form then parses to
   an empty body and every validator fails closed. Never add
   `express.urlencoded()`.
-- Route order is `authenticateUser, validator, limiter, handler`. Validators
+- New routes go `authenticateUser, validator, limiter, handler`. Validators
   run before limiters (a forged request must not spend a user's budget), and
   a per-user limiter (`createUserLimiter`) in front of `authenticateUser`
   silently becomes per-IP. Admin routes: `authenticateUser` then `adminAuth`.
