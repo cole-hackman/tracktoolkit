@@ -1,0 +1,120 @@
+// CONTRACT C4: the rate-budget service.
+//
+// One authority per SoundCloud bucket, asked before every call a worker
+// makes. SoundCloud's limits are per application, so a limiter inside each
+// worker cannot be right.
+//
+// Rules every client follows:
+//   - No grant, no call. If the service cannot be reached, or answers late,
+//     the worker makes no SoundCloud call (fail closed).
+//   - A call needs every bucket it draws on in ONE Acquire: a like or unlike
+//     asks for ["general", "likes"]. All are granted or none.
+//   - Every grant is reported, whatever happened, including "the call was
+//     never sent" (http_status 0, sent false). A grant not reported by
+//     expires_at is counted as spent.
+//   - A refusal is not an error. The worker releases its lease and yields
+//     until retry_at.
+//
+// Why gRPC and not HTTP with JSON (decided while writing; Cole to confirm):
+// both ends are Go services inside the cluster, the call is on the hot path
+// of every SoundCloud request, and deadlines must propagate so that "late"
+// means "no". The web app never calls this service: it records what it sees
+// in sc_rate_observations, which the service reads (schema.sql).
+syntax = "proto3";
+
+package tracktoolkit.budget.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service Budget {
+  rpc Acquire(AcquireRequest) returns (AcquireResponse);
+  rpc Report(ReportRequest) returns (ReportResponse);
+  rpc State(StateRequest) returns (StateResponse);
+}
+
+enum Bucket {
+  BUCKET_UNSPECIFIED = 0;
+  BUCKET_GENERAL = 1;    // every request
+  BUCKET_LIKES = 2;      // like, unlike and listing likes
+  BUCKET_REPOSTS = 3;
+  BUCKET_SEARCH = 4;     // not used by jobs; tracked so the web app's use is visible
+  BUCKET_PLAYBACK = 5;
+  BUCKET_DOWNLOADS = 6;
+}
+
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_JOB = 1;
+  PRIORITY_CANARY = 2;   // tagged test jobs; never drawn from a daily bucket
+}
+
+enum RefusalReason {
+  REFUSAL_REASON_UNSPECIFIED = 0;
+  BUCKET_EMPTY = 1;      // retry_at is the bucket's reset
+  NOT_YOUR_TURN = 2;     // fairness: other users are ahead in this round
+  ACCOUNT_CEILING = 3;   // this SoundCloud account reached its own daily ceiling
+  PAUSED = 4;            // an operator, or an anti-abuse signal, stopped grants
+  // Session rule (README): a session-bound job whose browser has gone. Not
+  // retried; the worker ends the job 'cancelled' / 'session_ended'.
+  SESSION_ENDED = 5;
+}
+
+message AcquireRequest {
+  int64 user_sc_id = 1;          // the SoundCloud account the call acts as
+  string job_id = 2;
+  repeated Bucket buckets = 3;   // at least one; no duplicates
+  Priority priority = 4;
+  bool shadow = 5;               // a shadow job: account for the call, grant nothing real
+}
+
+message AcquireResponse {
+  bool granted = 1;
+  // Set when granted.
+  int64 grant_id = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  // Set when refused.
+  RefusalReason reason = 4;
+  google.protobuf.Timestamp retry_at = 5;
+  // For a BUCKET_EMPTY or ACCOUNT_CEILING refusal: when this job is expected
+  // to finish if nothing else changes. The worker stores the first one it
+  // gets as jobs.promised_finish_at.
+  google.protobuf.Timestamp estimated_finish_at = 6;
+}
+
+message ReportRequest {
+  int64 grant_id = 1;
+  bool sent = 2;                 // false: the call was never made; the grant is returned
+  int32 http_status = 3;         // 0 when no response arrived
+  // The X-RateLimit-* headers as received. Absent when missing. The service,
+  // not the worker, decides whether a value is plausible: -1, 0 and anything
+  // unparseable are ignored and counted.
+  optional int64 rl_limit = 4;
+  optional int64 rl_remaining = 5;
+  optional int64 rl_reset = 6;   // Unix seconds
+  optional int32 retry_after_s = 7;
+  bool spam_warning = 8;         // an anti-abuse signal: the service pauses that account
+  int32 duration_ms = 9;
+}
+
+message ReportResponse {}
+
+message StateRequest {
+  string job_id = 1;             // optional: also return this job's estimate
+}
+
+message BucketState {
+  Bucket bucket = 1;
+  int32 window_sec = 2;
+  int32 allowance = 3;
+  int32 reserve = 4;
+  int32 remaining = 5;
+  google.protobuf.Timestamp resets_at = 6;
+  bool from_headers = 7;         // false: still the configured default
+}
+
+message StateResponse {
+  repeated BucketState buckets = 1;
+  int32 waiting_users = 2;
+  google.protobuf.Timestamp estimated_finish_at = 3;  // for job_id, when asked
+  bool paused = 4;
+}

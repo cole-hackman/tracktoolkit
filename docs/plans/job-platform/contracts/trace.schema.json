@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tracktoolkit.com/contracts/trace.schema.json",
+  "title": "Job trace line (contract C8)",
+  "description": "One JSON object per line, one line per user-level job, in start order. Written by scripts/export-job-trace.mjs from operation_logs (server/lib/job-trace.js) and read by the replay harness, which invents the targets. A trace holds no user id, SoundCloud id, track id, playlist id or name: `job` and `user` are keyed hashes whose key is not kept, and every other value is a count, a duration or one of the fixed words below. What a job is, exactly, is defined in docs/sql/analysis-job-baseline.sql (finishing rows that carry a run, plus requests that failed with a 5xx and logged nothing, taken from their start markers); the exporter's line count equals that query's job_count for the same window.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "job", "user", "kind", "t_ms", "items", "shape", "observed"],
+  "properties": {
+    "v": { "const": 1 },
+    "job": { "description": "Keyed hash of the job. Unique within a trace.", "type": "string", "pattern": "^[0-9a-f]{24}$" },
+    "user": { "description": "Keyed hash of the user. The same user has the same value within one trace, and a different one in another export unless the operator supplied the key.", "type": "string", "pattern": "^[0-9a-f]{24}$" },
+    "kind": { "enum": ["bulk_unfollow", "bulk_unlike", "bulk_unrepost", "bulk_like", "likes_to_playlist", "playlist_clone", "playlist_merge"] },
+    "t_ms": { "description": "When the job started, in milliseconds after the first job of the trace started.", "type": "integer", "minimum": 0 },
+    "items": {
+      "description": "The job's size. Bulk tools: tracks, users or reposts asked for, from the browser's planned total when it sent one, else from what the request attempted. likes_to_playlist, playlist_clone and playlist_merge: tracks written, because a clone does not know its size when it is submitted. At least 1.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["playlists"],
+      "properties": {
+        "playlists": { "description": "Playlists a merge read, or a split wrote. 0 when not recorded.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "observed": {
+      "description": "What happened on the inline path. The replayer does not reproduce these; reports compare against them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runs", "duration_ms", "outcome", "rate_limited", "incomplete"],
+      "properties": {
+        "runs": { "description": "HTTP requests the job took (chunks).", "type": "integer", "minimum": 1 },
+        "duration_ms": { "description": "First request start to last request end.", "type": "integer", "minimum": 0 },
+        "outcome": {
+          "description": "success: every planned item succeeded or was already in the wanted state (single-request tools: the request succeeded). error: nothing succeeded. partial: anything else.",
+          "enum": ["success", "partial", "error"]
+        },
+        "rate_limited": { "description": "A request of the job stopped on SoundCloud's rate limit.", "type": "boolean" },
+        "incomplete": {
+          "description": "Fewer requests were logged than the browser planned: the user left, the run was stopped, or a request was cut off. Added to the plan's example line, which could not tell 'partial because items failed' from 'partial because the run never finished'.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
