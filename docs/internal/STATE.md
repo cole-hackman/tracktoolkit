@@ -1,7 +1,8 @@
 # STATE (rewritten 2026-12-22; older entries in `docs/log/2026-12.md`)
 
 ## Now
-- Last code merge is #129 (2026-12-22); `/health` names the live commit.
+- Last code merge is #156 (2026-12-23), Export Library (`/export/library`,
+  `GET /api/likes/playlists`): live, signed-in flow not yet run by Cole.
 - CLAUDE.md is a 150-line brief with detail in `.claude/rules/` (#149).
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%. The
   experiment has not started: nothing in its pre-registration has been run
