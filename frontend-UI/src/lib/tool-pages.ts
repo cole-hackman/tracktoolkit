@@ -275,6 +275,188 @@ const SOURCES: ToolPageSource[] = [
       height: 1000,
     },
   },
+  {
+    // app/(app)/playlist-health-check/page.tsx (isHealthy, verdict,
+    // removeDeadTracks); server/routes/api.js PUT /playlists/:id
+    href: "/playlist-health-check",
+    name: "Health Check",
+    slug: "playlist-health-check",
+    heading: "Check a SoundCloud playlist for blocked and unavailable tracks",
+    title: "Find Blocked and Unavailable Tracks in a SoundCloud Playlist · Health Check · Track Toolkit",
+    description:
+      "Scan a SoundCloud playlist for blocked, preview-only and unavailable tracks, see how much of it still plays, and remove the dead tracks in one step after a review.",
+    answer:
+      "Health Check scans one of your playlists and marks every track Playable, Preview Only or Blocked. One button then removes every track that isn’t fully playable, after a review step.",
+    steps: [
+      "Connect with SoundCloud and open Health Check.",
+      "Pick the playlist to scan. Search narrows the list when you have many.",
+      "Read the report: how many tracks are healthy, a percentage, and a verdict of Healthy, Needs attention or Unhealthy. The All, Healthy and Issues filters show each group.",
+      "Choose Remove Dead Tracks, check the list in the review step and confirm.",
+    ],
+    limits: [
+      "A track counts as healthy only when it is fully playable. Preview-only tracks count as issues and are removed together with the blocked ones.",
+      "The button removes every track with an issue. There is no per-track choice, so if you want to keep a preview-only track, edit the playlist another way.",
+      "It never empties a playlist: when no track is healthy nothing is removed, and you delete the playlist on SoundCloud instead.",
+      "When SoundCloud returns fewer tracks than the playlist counts (deleted or private entries), removing is turned off for that playlist, so a partial read can’t drop tracks.",
+      "A removal can’t be undone from Track Toolkit. The review step lets you save the list of removed tracks as a CSV file first.",
+      "Only the playlist changes. The tracks stay on SoundCloud and in your likes.",
+      "One playlist per scan.",
+    ],
+    questions: [
+      "What happens to my original playlists?",
+      "Does Track Toolkit work with private playlists?",
+      "How secure is my SoundCloud account?",
+      "Is Track Toolkit free to use?",
+    ],
+    subjectOf: [],
+    related: ["/playlist-keyword-search", "/combine"],
+    screenshot: null,
+  },
+  {
+    // app/(app)/playlist-keyword-search/page.tsx (PAGE_SIZE, MAX_*);
+    // server/lib/playlist-search.js; server/routes/api.js GET
+    // /playlists/search-tracks, POST /playlists/tracks/bulk-remove and bulk-add
+    href: "/playlist-keyword-search",
+    name: "Keyword Search",
+    slug: "playlist-keyword-search",
+    heading: "Remove a track or an artist from all your SoundCloud playlists",
+    title: "Remove a Track or Artist From Every SoundCloud Playlist · Keyword Search · Track Toolkit",
+    description:
+      "Search the track titles and artist names in all your SoundCloud playlists, see every playlist a match is in, then remove the matches in bulk or copy them into another playlist.",
+    answer:
+      "Keyword Search looks through the track titles and artist names in your playlists and lists every playlist each match is in. Select the matches and remove them in bulk, or copy them into another playlist.",
+    steps: [
+      "Connect with SoundCloud and open Keyword Search.",
+      "Enter a keyword of at least 2 characters. Separate terms with commas to match any of them.",
+      "Under Where to search, choose All playlists or one playlist, then Search. All playlists are searched 20 at a time; Next moves on to the following 20.",
+      "Select the matches, or Select all. Choose Remove and confirm, or pick a playlist under Copy selected tracks to and choose Copy.",
+    ],
+    limits: [
+      "A keyword matches when a track’s title or its uploader’s name contains it.",
+      "One removal takes up to 200 tracks across 20 playlists, and one copy up to 200 different tracks. For more, deselect some and repeat.",
+      "A search shows up to 2,000 matches and says so when there are more.",
+      "When a playlist holds the same track twice, both copies are removed together, and the row says so.",
+      "Removing takes the tracks out of those playlists only. They stay on SoundCloud and in your likes. It can’t be undone from Track Toolkit.",
+      "A playlist that can’t be read in full is not rewritten: it is reported, and its matches stay listed and selected.",
+      "Copying skips tracks the target playlist already has and stops when it reaches 500 tracks.",
+    ],
+    questions: [
+      "How do I remove a track or an artist from all my playlists at once?",
+      "What happens to my original playlists?",
+      "Does Track Toolkit work with private playlists?",
+      "Is Track Toolkit free to use?",
+    ],
+    subjectOf: ["How do I remove a track or an artist from all my playlists at once?"],
+    related: ["/playlist-health-check", "/combine"],
+    screenshot: null,
+  },
+  {
+    // app/(app)/repost-manager/page.tsx (CHUNK, keep-list);
+    // server/routes/api.js bulk repost removal
+    href: "/repost-manager",
+    name: "Repost Manager",
+    slug: "repost-manager",
+    heading: "Remove SoundCloud reposts in bulk",
+    title: "Remove SoundCloud Reposts in Bulk · Repost Manager · Track Toolkit",
+    description:
+      "Remove SoundCloud reposts in bulk: search and sort your reposted tracks and playlists, select many at once or keep only chosen artists, and remove the rest after a review step.",
+    answer:
+      "Repost Manager lists the tracks and playlists you have reposted, lets you search and sort them, and removes everything you select in one run.",
+    steps: [
+      "Connect with SoundCloud and open Repost Manager.",
+      "Search your reposts by title or artist, and sort them by Most Recent, Oldest First or A → Z.",
+      "Select the reposts to remove. Or open Auto-select and list the artists or titles to keep, one per line: everything else in the current view is selected, up to a limit if you set one.",
+      "Choose Remove Reposts, check the list in the review step and confirm.",
+    ],
+    limits: [
+      "A removed repost can’t be put back from Track Toolkit. The review step lets you save the selection first.",
+      "Reposts are removed in batches of 100. If SoundCloud starts limiting your account, the run stops and says how many were removed, so you can finish later.",
+      "Auto-select only selects. Nothing is removed until you confirm.",
+      "Only your reposts change: they leave your profile. The tracks and playlists themselves, and your likes, are not touched.",
+    ],
+    questions: [
+      "Can I unlike, unfollow or remove reposts in bulk?",
+      "Can I export my likes, playlists or followings?",
+      "How secure is my SoundCloud account?",
+      "Is Track Toolkit free to use?",
+    ],
+    subjectOf: ["Can I unlike, unfollow or remove reposts in bulk?"],
+    related: ["/like-manager", "/following-manager"],
+    screenshot: null,
+  },
+  {
+    // app/(app)/export/ (hub and four pages); lib/export.ts (formats, CSV
+    // headers); lib/export-config.ts
+    href: "/export",
+    name: "Export",
+    slug: "export",
+    heading: "Export your SoundCloud likes, playlists, followings and reposts",
+    title: "Export SoundCloud Likes, Playlists and Followings to Text or CSV · Track Toolkit",
+    description:
+      "Save your SoundCloud likes, a playlist, the accounts you follow or your reposts as a text file or CSV, for DJ library matching, spreadsheets or an AI assistant.",
+    answer:
+      "Export saves your likes, a playlist, the accounts you follow or your reposts as a text file or a CSV, for matching against a DJ library, opening in a spreadsheet or pasting into an AI assistant.",
+    steps: [
+      "Connect with SoundCloud and open Export.",
+      "Choose Export Likes, Export Playlist, Export Followings or Export Reposts. For a playlist, pick which one.",
+      "Load the list and choose a format. Tracks come as Title - Artist lines, the same with each track’s URL, URLs only, or CSV.",
+      "Check the preview and choose Download.",
+    ],
+    limits: [
+      "It exports lists, not audio. For files an artist offers, use Downloads.",
+      "A track CSV has four columns: title, artist, permalink_url and track_id.",
+      "A followings CSV has username, display_name, permalink_url, followers_count, track_count and user_id.",
+      "A reposts CSV has type, title, artist, permalink_url, created_at and id.",
+      "One playlist per export.",
+      "Nothing on your SoundCloud account is changed: Export only reads.",
+    ],
+    questions: [
+      "Can I export my likes, playlists or followings?",
+      "Can I download tracks from SoundCloud?",
+      "Can I download the data you hold about me?",
+      "Is Track Toolkit free to use?",
+    ],
+    subjectOf: ["Can I export my likes, playlists or followings?"],
+    related: ["/likes-to-playlist", "/like-manager"],
+    screenshot: null,
+  },
+  {
+    // app/(app)/playlist-cloner/page.tsx; server/routes/api.js POST
+    // /playlists/clone (writeClonePlaylists) and POST /users/likes/clone
+    href: "/playlist-cloner",
+    name: "Playlist Cloner",
+    slug: "playlist-cloner",
+    heading: "Copy a SoundCloud playlist to your account",
+    title: "Copy a SoundCloud Playlist to Your Account · Playlist Cloner · Track Toolkit",
+    description:
+      "Paste the link to a SoundCloud playlist and get your own copy of it. Playlist Cloner can also copy the public likes of someone you follow into playlists on your account.",
+    answer:
+      "Paste the link to a SoundCloud playlist and Playlist Cloner makes a copy of it on your account. It can also copy every public like of someone you follow into playlists of your own.",
+    steps: [
+      "Connect with SoundCloud and open Playlist Cloner.",
+      "Paste the playlist’s link: a public playlist, one of your own private playlists, or a private playlist’s secret link.",
+      "Name the copy if you like. Left blank, it is called “Clone of” and the original’s name.",
+      "Choose Clone Playlist. To copy someone’s likes instead, paste their profile link in the second form and choose Clone Likes.",
+    ],
+    limits: [
+      "Blocked and unplayable tracks are left out, and the result says how many of the original’s tracks were copied.",
+      "Past 500 tracks the copy is split into “Your title (1/2)”, “(2/2)” and so on.",
+      "A copy of a private playlist is private too. That includes one cloned from a secret link.",
+      "Private tracks by other accounts in a shared playlist may be refused by SoundCloud. The result counts them.",
+      "Cloning likes works for someone you follow, or your own profile, and copies public likes only.",
+      "The original is never changed, and later changes to it don’t reach your copy.",
+      "The copy’s description says where it was cloned from. You can edit it on SoundCloud.",
+    ],
+    questions: [
+      "Does Track Toolkit work with private playlists?",
+      "What happens to my original playlists?",
+      "Can I merge playlists with more than 500 tracks?",
+      "Is Track Toolkit free to use?",
+    ],
+    subjectOf: ["Does Track Toolkit work with private playlists?"],
+    related: ["/combine", "/playlist-health-check"],
+    screenshot: null,
+  },
 ];
 
 function faqByQuestion(question: string): FaqEntry {

@@ -28,23 +28,28 @@ export interface PublicPage {
 
 /** Keyed by path. A page missing here fails the build (see `PUBLIC_PAGES`). */
 const PAGE_DATES: Record<string, { lastmod: string; fingerprint: string }> = {
-  "/": { lastmod: "2026-12-22", fingerprint: "46ac7e887872922d" },
+  "/": { lastmod: "2026-12-22", fingerprint: "79e6e4672ad77d3f" },
   "/about/": { lastmod: "2026-09-22", fingerprint: "860aadf330dc67c9" },
-  "/faq/": { lastmod: "2026-12-22", fingerprint: "e9202779d33e0379" },
+  "/faq/": { lastmod: "2026-12-22", fingerprint: "fd43991861bcc3b6" },
   "/privacy/": { lastmod: "2026-12-22", fingerprint: "65fa74561ef39ebc" },
   "/terms/": { lastmod: "2026-09-23", fingerprint: "0950162287a8a89a" },
   "/accessibility/": { lastmod: "2026-10-07", fingerprint: "2b6bbab743df9c81" },
-  "/tools/": { lastmod: "2026-12-09", fingerprint: "5ed9ed45e3cb599a" },
+  "/tools/": { lastmod: "2026-12-22", fingerprint: "49b5c92de3142634" },
   "/tools/combine-playlists/": { lastmod: "2026-12-09", fingerprint: "bb590cc5f5ce1af4" },
   "/tools/likes-to-playlist/": { lastmod: "2026-12-09", fingerprint: "eaddece7a0ba9b24" },
   "/tools/like-manager/": { lastmod: "2026-12-09", fingerprint: "974813ddd82dc208" },
   "/tools/following-manager/": { lastmod: "2026-12-09", fingerprint: "6422e20827cf363a" },
   "/tools/set-to-playlist/": { lastmod: "2026-12-09", fingerprint: "02a8a1fcefe60bb7" },
+  "/tools/playlist-health-check/": { lastmod: "2026-12-22", fingerprint: "05ac8e04ceefb8fa" },
+  "/tools/playlist-keyword-search/": { lastmod: "2026-12-22", fingerprint: "57bd469a6014e7c3" },
+  "/tools/repost-manager/": { lastmod: "2026-12-22", fingerprint: "d86a5ef29c9b59c5" },
+  "/tools/export/": { lastmod: "2026-12-22", fingerprint: "a075b96384d935d9" },
+  "/tools/playlist-cloner/": { lastmod: "2026-12-22", fingerprint: "60bdf874d7954c9e" },
   "/guides/": { lastmod: "2026-12-09", fingerprint: "219bb48206a31bd6" },
   "/guides/soundcloud-500-track-playlist-limit/": { lastmod: "2026-12-09", fingerprint: "c7399764d765a08f" },
-  "/guides/remove-unavailable-tracks-from-soundcloud-playlists/": { lastmod: "2026-12-09", fingerprint: "7c5bf72fda3ab028" },
+  "/guides/remove-unavailable-tracks-from-soundcloud-playlists/": { lastmod: "2026-12-22", fingerprint: "e39d9d8e1bfd1d99" },
   "/guides/1001tracklists-to-soundcloud-playlist/": { lastmod: "2026-12-09", fingerprint: "7b163f55869fe284" },
-  "/guides/export-soundcloud-likes/": { lastmod: "2026-12-09", fingerprint: "65baba8fc40b6941" },
+  "/guides/export-soundcloud-likes/": { lastmod: "2026-12-22", fingerprint: "67c788a65848cdf6" },
 };
 
 const PATHS: string[] = [

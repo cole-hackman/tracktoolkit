@@ -26,6 +26,11 @@ const TOOL_PAGES = [
   "/tools/like-manager/",
   "/tools/following-manager/",
   "/tools/set-to-playlist/",
+  "/tools/playlist-health-check/",
+  "/tools/playlist-keyword-search/",
+  "/tools/repost-manager/",
+  "/tools/export/",
+  "/tools/playlist-cloner/",
 ];
 const GUIDE_PAGES = [
   "/guides/soundcloud-500-track-playlist-limit/",

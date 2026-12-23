@@ -86,13 +86,16 @@ test("a signed-in visitor goes straight to the tool", async ({ page }) => {
 test("the home page's feature cards link to the public tool pages", async ({ page }) => {
   await page.goto("/");
   const features = page.locator("#features");
+  // Export and Playlist Cloner have a public page but no feature card on
+  // the home page; the footer and /tools/ link to them.
+  const NO_CARD = ["/export", "/playlist-cloner"];
   for (const tool of TOOL_PAGES) {
-    await expect(features.locator(`a[href="${tool.path}"]`)).toHaveCount(1);
+    await expect(features.locator(`a[href="${tool.path}"]`)).toHaveCount(NO_CARD.includes(tool.href) ? 0 : 1);
     await expect(features.locator(`a[href="${tool.href}"], a[href="${tool.href}/"]`)).toHaveCount(0);
   }
   // A tool with no public page still opens the tool (Next writes the
   // trailing slash, `trailingSlash: true`).
-  await expect(features.locator('a[href="/playlist-health-check/"]')).toHaveCount(1);
+  await expect(features.locator('a[href="/playlist-modifier/"]')).toHaveCount(1);
 });
 
 test("the footer's Tools column lists every tool page", async ({ page }) => {
