@@ -9,8 +9,8 @@
   screenshot. The home grid has 15 cards (#161, #163).
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%; nothing
   in its pre-registration has been run against production.
-- PostHog is built in, recording off (Cole, 2026-12-22); it sends nothing
-  until Cole sets the two repository variables and redeploys.
+- PostHog is built in but off (checked live 2026-12-23: no key, no requests);
+  no session recording; Cole sets two repository variables to start it.
 
 ## Next
 0. **Cole:** run one Like Manager unlike, check its row, run
