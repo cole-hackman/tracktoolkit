@@ -160,7 +160,7 @@ const PROCESSORS: { service: string; processes: string; where: string }[] = [
   {
     service: "Neon",
     processes:
-      "Holds a copy of the database from before 20 September 2026, kept so we can roll back. It is deleted by the end of October 2026.",
+      "Holds a copy of the database from before 20 September 2026, kept so we can roll back. We said it would be deleted by the end of October 2026; it has not been deleted yet. Until it is, it still contains accounts that were deleted here after that date.",
     where: "US",
   },
   {
@@ -464,7 +464,8 @@ export default function PrivacyPage() {
                   <strong className="text-foreground">{LAST_UPDATED}</strong> —
                   Added usage analytics through PostHog: page views, clicks,
                   tool outcomes and errors, tied to your account when you are
-                  signed in. No session recording.
+                  signed in. No session recording. Corrected the Neon entry:
+                  that copy of the old database has not been deleted yet.
                 </li>
                 <li>
                   <strong className="text-foreground">2026-11-23</strong> —
