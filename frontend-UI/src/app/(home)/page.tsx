@@ -36,6 +36,7 @@ import {
   Repeat,
   FileUp,
   Copy,
+  ArrowRightLeft,
 } from "lucide-react";
 
 // The landing page's FAQ teaser is a few entries of the /faq list
@@ -146,6 +147,13 @@ const features = [
     href: "/playlist-cloner",
     badge: undefined,
     description: "Paste a playlist's link and get your own copy of it, or copy the public likes of someone you follow into playlists."
+  },
+  {
+    icon: ArrowRightLeft,
+    title: "Playlist Compare",
+    href: "/playlist-compare",
+    badge: undefined,
+    description: "Compare two playlists to see which tracks they share and which are only in one, then download the result as a CSV."
   }
 ];
 
