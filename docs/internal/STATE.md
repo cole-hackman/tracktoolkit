@@ -1,17 +1,20 @@
-# STATE (rewritten 2026-12-22; older entries in `docs/log/2026-12.md`)
+# STATE (rewritten 2026-12-23; older entries in `docs/log/2026-12.md`)
 
 ## Now
 - Last code merge is #156 (2026-12-23), Export Library (`/export/library`,
   `GET /api/likes/playlists`): live, signed-in flow not yet run by Cole.
-- CLAUDE.md is a 150-line brief with detail in `.claude/rules/` (#149).
-- Flags and experiment 1 (`guided-first-run`) are merged and at 0%. The
-  experiment has not started: nothing in its pre-registration has been run
-  against production.
-- PostHog analytics is built in, session recording off (Cole, 2026-12-22).
-  It sends nothing until Cole sets the two repository variables and
-  redeploys; after that, check events arrive in PostHog.
+- **Job platform, phase one** (read `docs/plans/job-platform/README.md` in
+  #159): #158 instruments the bulk routes and adds the baseline SQL; #159 is
+  the ten contracts. Both wait for Cole; nothing is live or measured.
+- Flags and experiment 1 (`guided-first-run`) are merged and at 0%; nothing
+  in its pre-registration has been run against production.
+- PostHog is built in, recording off (Cole, 2026-12-22); it sends nothing
+  until Cole sets the two repository variables and redeploys.
 
 ## Next
+0. **Job platform (Cole):** review #158 (`soundcloud-client.js`, `docs/sql/`),
+   merge, run one Like Manager unlike and check its row; answer the nine
+   questions in #159's README; then run `analysis-job-baseline.sql`.
 1. **Experiment 1 (Cole):** look at `/dashboard/?first-run=preview` at your
    own width; run the baseline query, choose the MDE and fill sections 8, 9
    and 16 of `docs/experiments/2026-11-activation-guided-first-run.md`; then
@@ -28,8 +31,7 @@
    `[STATE]`); Search Console change of address; decommission Neon (due end
    of October), DigitalOcean and Vercel; delete `keep-api-warm.yml`; rename
    the SoundCloud OAuth app and the extension listing.
-5. Revisit the privacy line "the download queue … is never sent to us"
-   before the download allowlist goes beyond briefed testers.
+5. Revisit the privacy line "the download queue … is never sent to us".
 6. Code follow-ups, none started: log `PUT /api/playlists/:id` saves (the
    activation metric cannot see them); clone, compare and from-likes still
    answer 500 for SoundCloud errors; bulk-remove, bulk-add and search-tracks
@@ -41,19 +43,17 @@
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
    Undecided: worktrees `feat-bulk-run` and `feat-home-stats-faq` (clean).
+   Until #158/#159 merge: `feat-job-run-instrumentation`, `docs-job-platform-contracts`.
 
 ## Decisions
-All settled decisions are in `docs/decisions.md` and are binding. Newest:
-- CLAUDE.md stays the one brief, now 150 lines with detail in
-  `.claude/rules/` (Cole, 2026-12-22).
-- The landing page has a product loop with sample data (Cole, 2026-12-22).
+All settled decisions are in `docs/decisions.md` and are binding (newest:
+the 150-line CLAUDE.md, #149; the landing page's product loop).
 
 ## Landmines
 Full list: `docs/internal/LANDMINES.md`. For the work above:
 - Once the experiment runs, do not run `infra/deploy.sh` (it removes the
-  flag settings) and do not edit the flag's key, variants or weights.
-- A flag setting that is misread fails to off without an error; read the
-  admin Experiments tab after every change.
+  flag settings) or edit the flag's key, variants or weights. A misread flag
+  setting fails to off silently: read the admin Experiments tab after a change.
 - Run authenticated smoke tests with your own account only: refresh tokens
   are single-use, so a second stack or copy of the tokens table strands it.
 - Cole's browser window is below `lg`; check UI at that width.

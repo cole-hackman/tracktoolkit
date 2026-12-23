@@ -34,6 +34,8 @@ import {
   ListOrdered,
   Search,
   Repeat,
+  FileUp,
+  Copy,
 } from "lucide-react";
 
 // The landing page's FAQ teaser is a few entries of the /faq list
@@ -130,6 +132,20 @@ const features = [
     href: "/repost-manager",
     badge: undefined,
     description: "Browse your reposted tracks and playlists and remove old reposts in bulk."
+  },
+  {
+    icon: FileUp,
+    title: "Export",
+    href: "/export",
+    badge: undefined,
+    description: "Save your likes, a playlist, the accounts you follow or your reposts as a text file or CSV."
+  },
+  {
+    icon: Copy,
+    title: "Playlist Cloner",
+    href: "/playlist-cloner",
+    badge: undefined,
+    description: "Paste a playlist's link and get your own copy of it, or copy the public likes of someone you follow into playlists."
   }
 ];
 
