@@ -1,12 +1,9 @@
-# STATE
-
-Rewritten 2026-12-22. Older Now / Just done / Next: `docs/log/2026-12.md`.
+# STATE (rewritten 2026-12-22; older entries in `docs/log/2026-12.md`)
 
 ## Now
 - Live code is `eb7c190` (#148, portrait demo loop on the landing page);
   `/health` showed that commit on 2026-12-23 00:12 UTC.
-- Docs: CLAUDE.md is a 150-line brief with path-scoped detail in
-  `.claude/rules/` (#149), and this file was cut from 1,079 lines (#119).
+- CLAUDE.md is a 150-line brief with detail in `.claude/rules/` (#149).
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%. The
   experiment has not started: nothing in its pre-registration has been run
   against production.
@@ -38,20 +35,17 @@ Rewritten 2026-12-22. Older Now / Just done / Next: `docs/log/2026-12.md`.
    mount the limiter before the validator; comments in `soundcloud-client.js`
    and `tests/growth-ledger-restart.test.js` still say "see CLAUDE.md" for
    sections now in `.claude/rules/`.
-7. Flaky e2e, recorded not fixed: `mobile-nav.spec.ts:95` (reads the tab bar
-   without waiting), `growth-genre.spec.ts:35` (axe mid-transition),
-   `gate-usage-report.spec.ts:57` (about 1 run in 10).
+7. Flaky e2e, not fixed: `mobile-nav.spec.ts:95`, `growth-genre.spec.ts:35`,
+   `gate-usage-report.spec.ts:57` (causes in the log).
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
-   Worktrees `feat-bulk-run` (4 commits not on `main`) and
-   `feat-home-stats-faq` (2) are clean and undecided.
+   Undecided: worktrees `feat-bulk-run` and `feat-home-stats-faq` (clean).
 
 ## Decisions
 All settled decisions are in `docs/decisions.md` and are binding. Newest:
 - CLAUDE.md stays the one brief, now 150 lines with detail in
   `.claude/rules/` (Cole, 2026-12-22).
-- The landing page has a product loop below the trust bar, drawn with sample
-  data; still no fourth animation component (Cole, 2026-12-22).
+- The landing page has a product loop with sample data (Cole, 2026-12-22).
 - Growth genre focus offers 28 taxonomy families (Cole, 2026-12-20).
 
 ## Landmines
