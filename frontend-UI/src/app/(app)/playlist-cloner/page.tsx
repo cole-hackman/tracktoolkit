@@ -5,7 +5,7 @@ import { CopyPlus, ArrowRight, Music, Link as LinkIcon, Loader2, Link2, Heart } 
 import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch, errorMessageFromBody } from "@/lib/api";
 import { invalidatePlaylistCaches } from "@/lib/queries";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 import {
   ActionBar,
   Button,

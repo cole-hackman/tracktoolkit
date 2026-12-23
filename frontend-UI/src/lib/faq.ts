@@ -186,7 +186,7 @@ export const PRIVACY_FAQS: FaqEntry[] = [
   {
     question: "Do you use analytics cookies or trackers?",
     answer:
-      "No. Track Toolkit runs no analytics or advertising scripts and sets no tracking cookies, so there's nothing to opt out of. We do keep a first-party log of which tools you run, described in the Privacy Policy.",
+      "No cookies, no advertising and no session recording. We use one analytics service, PostHog, to see which pages and tools are used and where errors happen, and we keep a first-party log of which tools you run. Both are described in the Privacy Policy.",
   },
 ];
 

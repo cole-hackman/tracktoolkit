@@ -52,7 +52,7 @@ import {
   useLikesQuery,
 } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 
 interface Playlist {
   id: number;

@@ -30,7 +30,7 @@ import {
 import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 
 // This dedicated logger sends only records purpose-written for PostHog Logs.
 const activityPlaylistLogger = posthog.logger;

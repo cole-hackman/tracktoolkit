@@ -43,8 +43,12 @@ commented in the files named; these are the invariants.
   `app_url` cookie goes through `safeAppOrigin()` (exact match with `APP_URL`
   or an `APP_URLS` entry), and `post_login_path` through `safePostLoginPath`.
   `tests/routes/auth-callback.test.js` pins the callback branches.
-- CSP: no third-party script, style or font source, only SoundCloud and its
-  two download CDNs in `connect-src` (`tests/security-headers.test.js`).
+- CSP: no third-party script, style or font source. `connect-src` holds only
+  SoundCloud, its two download CDNs and PostHog ingestion
+  (`tests/security-headers.test.js`). PostHog is imported only through
+  `frontend-UI/src/lib/analytics.ts` (no remote code, no session recording);
+  what it collects is listed on the privacy page, so a new event or property
+  needs that page checked.
   `frame-src` and `media-src` are opened per document, for `/admin` and
   `/sort-likes` only.
 - Static serving (`server/lib/static-site.js`): HTML is `no-cache`,

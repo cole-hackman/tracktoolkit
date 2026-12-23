@@ -44,8 +44,14 @@ async function open(page: Page, { owner = true, likes = LIKES } = {}) {
 test("reads the export in the browser — nothing is uploaded — and sorts the likes into have / other version / missing", async ({ page }) => {
   await open(page);
   const sent: string[] = [];
+  // Usage analytics (PostHog) posts page events when a key is built in. Those
+  // are not the upload this test is about, so they are left out of the first
+  // check; the second still fails if the XML reaches any host, PostHog too.
+  const analyticsHost = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "";
+  const isAnalytics = (url: string) =>
+    (analyticsHost !== "" && url.startsWith(analyticsHost)) || /^https:\/\/[\w-]+\.i\.posthog\.com\//.test(url);
   page.on("request", (r) => {
-    if (r.method() !== "GET") sent.push(`${r.method()} ${r.url()}`);
+    if (r.method() !== "GET" && !isAnalytics(r.url())) sent.push(`${r.method()} ${r.url()}`);
     if ((r.postData() ?? "").includes("DJ_PLAYLISTS")) sent.push(`XML in ${r.url()}`);
   });
 

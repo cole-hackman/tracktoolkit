@@ -74,8 +74,13 @@ jobs:
         run: npm test
 
       # NEXT_PUBLIC_API_BASE stays unset: same-origin means fetch('/api/...').
+      # The two PostHog values are repository variables, not secrets: the key
+      # is public and ships in the bundle. Unset means analytics stays off.
       - name: Build frontend (static export)
         working-directory: frontend-UI
+        env:
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.NEXT_PUBLIC_POSTHOG_KEY }}
+          NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
         run: |
           npm ci
           npm run build

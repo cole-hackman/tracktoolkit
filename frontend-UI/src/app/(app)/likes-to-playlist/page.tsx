@@ -30,7 +30,7 @@ import { invalidatePlaylistCaches, useLikesQuery, usePlaylistsQuery } from "@/li
 import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 
 interface Track {
   id: number;

@@ -27,7 +27,7 @@ import { PlaylistPicker } from "@/components/playlists/PlaylistPicker";
 import { PlaylistChooser } from "@/components/playlists/PlaylistChooser";
 import { invalidatePlaylistCaches, playlistsQueryOptions } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 import { PlaylistCover } from "@/components/playlists/PlaylistCover";
 
 interface Playlist {

@@ -123,8 +123,9 @@ All database operations use Prisma methods:
 - Content Security Policy configured in `server/middleware/security.js`. It
   names **no third-party script, style or font source** — that is the
   enforcement behind the privacy policy's plain-language promise that the app
-  runs no analytics and no advertising scripts. The only external host in it
-  is SoundCloud, in `connectSrc`
+  loads no third-party and no advertising scripts. The external hosts in it
+  are SoundCloud, its two download CDNs and PostHog's ingestion host
+  (analytics events only, since 2026-12-22), all in `connectSrc`
 - `frame-src` is `'none'` on every page **except the `/admin` document**,
   which is served a second helmet instance adding
   `frame-src https://w.soundcloud.com` for the embedded player and nothing

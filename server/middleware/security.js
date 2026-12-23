@@ -5,10 +5,12 @@ import { safeError } from '../lib/safe-error.js';
 /**
  * Content-Security-Policy directives shared by every page.
  *
- * Exported so `tests/security-headers.test.js` can assert the no-third-party
- * posture directly: the app loads no analytics, no tag manager and no external
- * fonts or widgets, so the only script and style sources are our own origin
- * plus `'unsafe-inline'`.
+ * Exported so `tests/security-headers.test.js` can assert the posture
+ * directly: the page loads no third-party script, tag manager, font or widget,
+ * so the only script and style sources are our own origin plus
+ * `'unsafe-inline'`. PostHog (usage analytics, Cole 2026-12-22) is bundled
+ * into our own JavaScript and only *sends* to its ingestion hosts, which is
+ * why it appears in `connectSrc` and nowhere else.
  *
  * `frameSrc` is `'none'` here and stays that way on every user-facing page
  * except two documents: the admin console and Sort Likes — see
@@ -29,6 +31,9 @@ export const cspDirectives = {
     // fetches the file itself to save it under the track's name.
     "https://*.sndcdn.com",
     "https://*.cloudfront.net",
+    // PostHog ingestion (us.i / eu.i). Events only: no script is loaded from
+    // it, and session recording is off (frontend-UI/src/lib/analytics.ts).
+    "https://*.i.posthog.com",
     "ws://localhost:*",
     "wss:",
   ],

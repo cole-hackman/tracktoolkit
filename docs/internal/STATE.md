@@ -6,10 +6,9 @@
 - Flags and experiment 1 (`guided-first-run`) are merged and at 0%. The
   experiment has not started: nothing in its pre-registration has been run
   against production.
-- PostHog code is merged (#129, at Cole's request) but **off**: the deploy
-  build sets no `NEXT_PUBLIC_POSTHOG_KEY`, and the CSP allows no PostHog
-  host. Turning it on reverses the no-analytics decision and makes the
-  privacy page false until it is rewritten. That step is Cole's.
+- PostHog analytics is built in, session recording off (Cole, 2026-12-22).
+  It sends nothing until Cole sets the two repository variables and
+  redeploys; after that, check events arrive in PostHog.
 
 ## Next
 1. **Experiment 1 (Cole):** look at `/dashboard/?first-run=preview` at your

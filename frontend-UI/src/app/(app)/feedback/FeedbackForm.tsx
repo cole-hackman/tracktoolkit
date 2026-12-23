@@ -8,7 +8,7 @@ import { SupportLink } from "@/components/SupportLink";
 import { apiFetchJson, isApiError } from "@/lib/api";
 import { NAV_LINKS, toolLabelForPath } from "@/lib/nav";
 import { cn } from "@/lib/utils";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 
 /* ── Shapes shared with the backend (server/routes/feedback.js) ── */
 

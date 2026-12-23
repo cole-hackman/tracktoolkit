@@ -30,8 +30,8 @@ export interface PublicPage {
 const PAGE_DATES: Record<string, { lastmod: string; fingerprint: string }> = {
   "/": { lastmod: "2026-12-22", fingerprint: "46ac7e887872922d" },
   "/about/": { lastmod: "2026-09-22", fingerprint: "860aadf330dc67c9" },
-  "/faq/": { lastmod: "2026-12-09", fingerprint: "b05a12d715e91cff" },
-  "/privacy/": { lastmod: "2026-09-23", fingerprint: "6e21a4f8c58b5c30" },
+  "/faq/": { lastmod: "2026-12-22", fingerprint: "e9202779d33e0379" },
+  "/privacy/": { lastmod: "2026-12-22", fingerprint: "a3286a755b550d1a" },
   "/terms/": { lastmod: "2026-09-23", fingerprint: "0950162287a8a89a" },
   "/accessibility/": { lastmod: "2026-10-07", fingerprint: "2b6bbab743df9c81" },
   "/tools/": { lastmod: "2026-12-09", fingerprint: "5ed9ed45e3cb599a" },
