@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
-import posthog from "posthog-js";
+import posthog from "@/lib/analytics";
 import { registerSessionExpiredHandler } from "@/lib/api";
 
 interface User {

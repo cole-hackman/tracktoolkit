@@ -1,11 +1,13 @@
 /**
  * The Content-Security-Policy is the enforcement behind a promise the privacy
- * policy makes in plain words: "We run no analytics or advertising scripts and
- * set no third-party cookies."
+ * policy makes in plain words: "We load no third-party or advertising scripts
+ * and set no third-party cookies."
  *
- * These assertions fail the moment somebody re-adds an analytics tag, a widget
- * CDN or an external font host to the policy, which is the only way such a
- * script could load at all.
+ * These assertions fail the moment somebody adds a tag, a widget CDN or an
+ * external font host to the policy, which is the only way such a script could
+ * load at all. PostHog is the one analytics service (Cole, 2026-12-22): it is
+ * bundled into our own JavaScript and may only be *connected* to, so it is
+ * allowed in connectSrc and must never appear in scriptSrc.
  */
 
 const { cspDirectives, securityHeaders, ADMIN_FRAME_SRC } = await import('../server/middleware/security.js');
@@ -64,7 +66,7 @@ describe('Content-Security-Policy directives', () => {
     expect(cspDirectives.fontSrc).toEqual(["'self'", 'data:']);
   });
 
-  test('connectSrc names SoundCloud, its download CDNs and localhost as its only hosts', () => {
+  test('connectSrc names SoundCloud, its download CDNs, PostHog ingestion and localhost as its only hosts', () => {
     // Scheme-only sources like `wss:` name no host; everything with a `//`
     // authority does, and each one has to be SoundCloud, the two hosts
     // SoundCloud's download endpoint redirects to (the Downloads page fetches
@@ -81,13 +83,20 @@ describe('Content-Security-Policy directives', () => {
       const { hostname } = new URL(source.replace(/:\*(?=$|\/)/, '').replace('//*.', '//wild.'));
       expect({ source, hostname }).toEqual({
         source,
-        hostname: expect.stringMatching(/^(([\w-]+\.)*(soundcloud\.com|sndcdn\.com|cloudfront\.net)|localhost)$/),
+        hostname: expect.stringMatching(/^(([\w-]+\.)*(soundcloud\.com|sndcdn\.com|cloudfront\.net)|[\w-]+\.i\.posthog\.com|localhost)$/),
       });
     }
     // Both download CDNs, exactly as the redirect allowlist spells them.
     expect(cspDirectives.connectSrc).toEqual(
       expect.arrayContaining(['https://*.sndcdn.com', 'https://*.cloudfront.net']),
     );
+  });
+
+  test('PostHog may be sent to, never loaded from', () => {
+    expect(cspDirectives.connectSrc).toContain('https://*.i.posthog.com');
+    for (const key of ['scriptSrc', 'styleSrc', 'fontSrc', 'frameSrc', 'imgSrc']) {
+      expect(cspDirectives[key].join(' ')).not.toMatch(/posthog/);
+    }
   });
 
   test('securityHeaders is still wired up as middleware', () => {

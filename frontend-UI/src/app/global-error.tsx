@@ -2,7 +2,7 @@
 
 import NextError from "next/error"
 import { useEffect } from "react"
-import posthog from "posthog-js"
+import posthog from "@/lib/analytics"
 
 export default function GlobalError({
   error,

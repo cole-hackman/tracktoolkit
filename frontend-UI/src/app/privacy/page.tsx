@@ -12,7 +12,7 @@ import { SupportLink } from "@/components/SupportLink";
  * nothing about when the terms actually changed, which is the one thing the
  * date is for.
  */
-const LAST_UPDATED = "2026-11-23";
+const LAST_UPDATED = "2026-12-22";
 
 const MONTHS = [
   "January",
@@ -100,6 +100,12 @@ const COLLECTED: { data: string; source: string; why: string; kept: string }[] =
     kept: "While your account exists; deleted with it",
   },
   {
+    data: "Usage analytics: the pages you open, which buttons and links you click (not their text), when a tool finishes and how many playlists or tracks it handled, errors the page hits, and your browser, device type and approximate location worked out from your IP address. When you are signed in these are tied to your Track Toolkit account id, username and display name. No session recording",
+    source: "Sent by your browser to PostHog as you use the site",
+    why: "To see which tools are used and where people get stuck or hit errors",
+    kept: "By PostHog, under our retention setting there; not deleted automatically with your account, so ask us",
+  },
+  {
     data: "Library cache: copies of your likes, playlists, followings, followers and reposts exactly as SoundCloud returns them",
     source: "SoundCloud, when you open a tool",
     why: "So large libraries load in seconds instead of minutes",
@@ -155,6 +161,12 @@ const PROCESSORS: { service: string; processes: string; where: string }[] = [
     service: "Neon",
     processes:
       "Holds a copy of the database from before 20 September 2026, kept so we can roll back. It is deleted by the end of October 2026.",
+    where: "US",
+  },
+  {
+    service: "PostHog",
+    processes:
+      "Usage analytics and error reports, as described above. It does not receive your SoundCloud tokens, the contents of your library or recordings of your screen.",
     where: "US",
   },
   {
@@ -263,8 +275,10 @@ export default function PrivacyPage() {
                 <li>Payment details.</li>
               </ul>
               <p className="mt-4">
-                We run no analytics or advertising scripts and set no
-                third-party cookies.
+                We use one analytics service, PostHog, to see how the site is
+                used. It records no sessions, and its code is part of our own
+                JavaScript: we load no third-party or advertising scripts and
+                set no third-party cookies.
               </p>
             </section>
 
@@ -292,6 +306,12 @@ export default function PrivacyPage() {
                 Chrome extension is installed — and, on the Downloads page, the
                 download queue you build. All of that stays in your browser and
                 is never sent to us.
+              </p>
+              <p className="mt-4">
+                PostHog also keeps an identifier in browser storage (not a
+                cookie) so that visits from the same browser count as one
+                visitor. That identifier and the events tied to it are sent to
+                PostHog.
               </p>
               <p className="mt-4">
                 None of these track you across sites, which is why there is no
@@ -442,6 +462,12 @@ export default function PrivacyPage() {
               <ul className="list-disc space-y-2 pl-6 mt-3">
                 <li>
                   <strong className="text-foreground">{LAST_UPDATED}</strong> —
+                  Added usage analytics through PostHog: page views, clicks,
+                  tool outcomes and errors, tied to your account when you are
+                  signed in. No session recording.
+                </li>
+                <li>
+                  <strong className="text-foreground">2026-11-23</strong> —
                   Added feature tests: for some new accounts we record which
                   version of a page the account was shown. It is in your
                   export and is deleted with your account.
