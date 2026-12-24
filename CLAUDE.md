@@ -23,6 +23,9 @@ SoundCloud is named only as the platform.
 - Work in `.worktrees/<branch>` cut from `origin/main` (symlink `node_modules`
   from the main checkout). The main checkout is shared by concurrent sessions:
   on 2026-10-08 one switched branches under another and an edit was lost.
+- Before calling a change done, run the `verify` skill. Product, design and
+  threat model: `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md`.
+  Review rules: `REVIEW.md`.
 - Detail lives in `.claude/rules/` (table at the bottom) and in the code's
   own comments, which carry the reasons. A rule file loads when a matching
   file is read; read it before planning a change, not only when editing.
@@ -52,6 +55,7 @@ SoundCloud is named only as the platform.
 ```bash
 npm run verify        # = scripts/check.sh = the PR "Verify" check: Jest, server lint, tsc + next lint, contrast
 npm run verify:full   # verify, then next build and the Playwright + axe suite
+node scripts/start-local.mjs   # real server on a throwaway Postgres, port 4310; --smoke checks and exits
 E2E_PORT=4211 npm --prefix frontend-UI run test:e2e   # runs against frontend-UI/out: build first; one port per worktree
 # *.integration.test.js need TT_TEST_DATABASE_URL and skip without it, CI included (.claude/rules/testing.md)
 ```
