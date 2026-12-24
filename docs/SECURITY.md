@@ -2,31 +2,44 @@
 
 This document outlines the security measures implemented in the Track Toolkit project.
 
+## Threat model
+
+Describes intent and what the code was read to do; it is not an audit.
+`TODO(Cole)` marks what the repo does not answer.
+
+- **Data we hold:** SoundCloud access and refresh tokens (the most sensitive,
+  encrypted at rest); profile (id, username, display name, avatar); operation
+  log, follow history, feedback, library cache; a music catalog not tied to a
+  user. `GET /api/auth/export` returns a user's rows, without token ciphertext.
+- **Trust boundaries:** the browser is untrusted; Express is the only holder of
+  tokens and of the database; SoundCloud and its CDNs are third parties whose
+  responses can be wrong or partial; PostHog receives analytics events only.
+- **Realistic attackers:** a foreign site forging requests with a user's
+  cookie; a signed-in user reaching another user's data or admin routes, or
+  smuggling a path into a SoundCloud id; anyone spending rate limits or follow
+  budgets. TODO(Cole): others, and what is not worth defending.
+- **Must always hold:**
+  - SoundCloud tokens are never sent to the browser, are redacted by the logger,
+    and are stored AES-256-GCM-encrypted (held decrypted in memory for up to 30
+    seconds, `lib/auth-cache.js`).
+  - Every `/api` route that acts for a user runs `authenticateUser`; admin
+    routes also run `adminAuth`. Signed out by design: login, callback, logout,
+    `/me` (checks the cookie itself), `/api/stats/public` and `/health`.
+  - Both CSRF layers below stay.
+  - The CSP names no third-party script, style or font source.
+- **Accepted risks:** no server-side session revocation (see Session lifetime).
+  TODO(Cole): others.
+- **Changes that always need Cole:** the list in the Ship policy in `CLAUDE.md`.
+
 ## 1. Rate Limiting
 
-Rate limiting has been implemented using `express-rate-limit` to protect against abuse and DoS attacks:
-
-- **General API Rate Limiter**: 100 requests per 15 minutes per IP
-  - Applied to all `/api/*` routes
-  - Prevents general API abuse
-
-- **Authentication Rate Limiter**: 5 attempts per 15 minutes per IP
-  - Applied to `/api/auth/*` routes
-  - Stricter limits for login endpoints
-  - Skips counting successful requests
-
-- **Heavy Operations Rate Limiter**: 20 requests per hour per IP
-  - Applied to resource-intensive endpoints:
-    - `/api/resolve` (URL resolution)
-    - `/api/playlists/merge` (playlist merging)
-    - `/api/playlists/from-likes` (creating playlists from likes)
-
-- **Health Check Rate Limiter**: 60 requests per minute per IP
-  - Applied to `/health` endpoint
-  - Prevents health check abuse while allowing monitoring
-  - Skips counting successful requests
-
-Rate limiters use IP addresses for identification, with support for proxy headers (`X-Forwarded-For`).
+`express-rate-limit`, in memory per process, off when `NODE_ENV=development`.
+The limits are defined in `server/middleware/rateLimiter.js`, which is the
+source of truth. Per IP: general `/api` 600 per 15 minutes; login and callback
+5 per 15 minutes, successes not counted; heavy operations (resolve, merge,
+clone, bulk writes, export) 20 per hour; paged library reads 60 per hour;
+`/health` 60 per minute. Feedback, sorting, streaming and cover reads have
+per-user limits. Proxy headers are trusted for one hop.
 
 ## 2. Input Validation
 
@@ -50,7 +63,7 @@ Comprehensive input validation has been implemented using `express-validator`:
   - Cursor-based pagination URLs validated
 
 - **Merge Operations**:
-  - Source playlist IDs validated (2-10 playlists)
+  - Source playlist IDs validated (2-20 playlists)
   - All IDs validated as positive integers
   - Title sanitization applied
 
