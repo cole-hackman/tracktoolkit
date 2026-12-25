@@ -1,5 +1,5 @@
 import logger from './logger.js';
-import { sleep } from './pacing.js';
+import { mapWithConcurrency, sleep } from './pacing.js';
 import { findGenreFocusMatch } from './genres.js';
 import { parseTagList } from './genre-split.js';
 
@@ -17,21 +17,6 @@ export const DISCOVERY_TIME_BUDGET_MS = 45_000;
 // candidate's genre becomes known) is widened from `limit` to this many of the
 // top-scored candidates: up to +100 /users/:id/tracks calls per scan.
 export const GENRE_FOCUS_LOOKUP_MAX = 150;
-
-async function mapWithConcurrency(items, concurrency, worker) {
-  const results = new Array(items.length);
-  let nextIndex = 0;
-
-  async function run() {
-    while (nextIndex < items.length) {
-      const index = nextIndex++;
-      results[index] = await worker(items[index], index);
-    }
-  }
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, run));
-  return results;
-}
 
 /* ── Safety limits ─────────────────────────────────────────────────────────
  * SoundCloud flags aggressive follow activity. These caps are enforced
