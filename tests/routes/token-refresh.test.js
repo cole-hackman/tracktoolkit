@@ -48,6 +48,10 @@ const prismaMock = {
   token: { update: tokenUpdate, updateMany: tokenUpdateMany, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
 };
 prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
+
+// The save-retry delays are real time the tests need not sit through.
+const realPacing = await import('../../server/lib/pacing.js');
+jest.unstable_mockModule('../../server/lib/pacing.js', () => ({ ...realPacing, sleep: async () => {} }));
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 // account-lifecycle drops the durable library tier on disconnect; that tier is
 // not what this suite is about, and it would otherwise try to reach Postgres.
