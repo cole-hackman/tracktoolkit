@@ -118,6 +118,14 @@ hand.
   anchored to the top of the viewport, give it the same offset or it will sit
   underneath the banner. The variable is declared `0px` in `globals.css`, so
   everything is correct when there is no banner.
+- The banner is in the static HTML of every page (it used to mount after
+  hydration and shift the page). Two inline scripts in `app/layout.tsx` make
+  that safe, and both come from `lib/rebrand.ts`: one in `<head>` marks
+  `<html>` when this browser dismissed the banner, so CSS hides it before
+  paint; one **directly after the banner** publishes `--announcement-h`
+  before the fixed headers are parsed. If the banner moves, the second
+  script moves with it. A `<noscript>` rule hides the banner when nothing
+  can run.
 - The rebrand modal is mounted by `(app)/layout.tsx`, the banner by the root
   layout, so acknowledging the modal reaches the banner only through
   `REBRAND_STATE_EVENT`. A `storage` event will not do it — that one fires in

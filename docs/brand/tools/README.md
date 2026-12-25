@@ -1,7 +1,8 @@
 # Brand tools
 
 Helper scripts for the Track Toolkit identity work. Everything under
-`frontend-UI/public/brand/` is generated from the SVG sources by these scripts.
+`frontend-UI/public/brand/`, and `frontend-UI/public/favicon.ico`, is generated
+by these scripts.
 
 ## Dependencies
 
@@ -33,6 +34,7 @@ There is no static SemiBold cut; weight 600 is an instance of the variable axis
 | `verify-png.cjs` | Alpha, corner, edge and bounding-box check for exported PNGs |
 | `mark-spec.cjs` | The one parametric spec (bar size, gap, candidate geometries, colours) both builders read |
 | `build-mark.cjs` | Generates `mark.svg`, `mark-white.svg`, `mark-ink.svg`, the transparent icon PNGs, the opaque `apple-touch-icon.png` (mark on PAPER, because iOS backs a transparent touch icon with black), the Chrome extension icon set under `docs/brand/extension/`, `docs/brand/preview/mark-alt.svg` and the review sheets; runs the alpha, opacity and maskable checks |
+| `build-favicon.cjs` | Generates `frontend-UI/public/favicon.ico` (16, 32 and 48 px PNG images in one ICO) from the mark, for clients that request `/favicon.ico` |
 | `text-outline.cjs` | Shared typography: loads Space Grotesk at wght 600, lays out the string with kerning and -0.01 em tracking, emits outlines; `assertCleanSvg` (outline-only, no root fill/style, no background rect) |
 | `build-wordmark.cjs` | Generates the four wordmark SVGs (text as Space Grotesk 600 outlines), the 1200 px and 28 px PNGs and `docs/brand/preview/wordmark-contact-sheet.png`; asserts the SVGs are outline-only |
 | `build-stacked.cjs` | Generates the stacked lockup (`wordmark-stacked*.svg/.png`), the monochrome stamps (`stamp-ink`, `stamp-white`, 256 px PNGs) and `docs/brand/preview/stacked-contact-sheet.png` |

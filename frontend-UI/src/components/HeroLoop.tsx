@@ -48,7 +48,7 @@ export function HeroLoop() {
     <div className="relative">
       <video
         ref={ref}
-        className="block aspect-[20/29] w-full bg-[url('/hero-loop-phone-poster.jpg')] bg-cover sm:aspect-[8/5] sm:bg-[url('/hero-loop-poster.jpg')]"
+        className="block aspect-[20/29] w-full bg-[url('/hero-loop-phone-poster.webp')] bg-cover sm:aspect-[8/5] sm:bg-[url('/hero-loop-poster.webp')]"
         muted
         loop
         playsInline
