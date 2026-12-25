@@ -6,6 +6,8 @@ import { Megaphone, X } from "lucide-react";
 import {
   PREVIOUS_PRODUCT_NAME,
   PRODUCT_NAME,
+  ANNOUNCEMENT_HEIGHT_VAR,
+  REBRAND_BANNER_ID,
   REBRAND_STATE_EVENT,
   dismissRebrandBanner,
   isRebrandBannerDismissed,
@@ -18,20 +20,22 @@ import {
  * out of its way) and publishes its measured height as `--announcement-h` on
  * the document element. The two `position: fixed` headers that would otherwise
  * sit underneath it — the landing nav and the app's mobile header — read that
- * variable as their `top`. The variable is defined as `0px` in globals.css, so
- * both are correct before this mounts and again after it is dismissed.
+ * variable as their `top`. It is `0px` once the banner is dismissed.
+ *
+ * The banner is in the static HTML, so the page does not shift down when React
+ * starts. Two inline scripts in the root layout cover the time before that:
+ * one hides it for a browser that has dismissed it, the other publishes its
+ * height (`REBRAND_DISMISSED_SCRIPT` and `REBRAND_HEIGHT_SCRIPT` in
+ * lib/rebrand.ts).
  *
  * z-40 is deliberate: above ordinary page content, below the mobile drawer
  * (z-50) and every modal (z-70), which are meant to cover the whole viewport.
  */
 
-const OFFSET_VAR = "--announcement-h";
-
 export function RebrandBanner() {
-  // Never render during the static-export prerender: the dismissal lives in
-  // localStorage, so server output would flash a banner the user has already
-  // dismissed. Mounting decides it instead.
-  const [visible, setVisible] = useState(false);
+  // Starts visible to match the static HTML. For someone who dismissed it, CSS
+  // is already hiding the element, and the effect below then removes it.
+  const [visible, setVisible] = useState(true);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -49,12 +53,12 @@ export function RebrandBanner() {
     const root = document.documentElement;
     const el = ref.current;
     if (!visible || !el) {
-      root.style.setProperty(OFFSET_VAR, "0px");
+      root.style.setProperty(ANNOUNCEMENT_HEIGHT_VAR, "0px");
       return;
     }
 
     const publish = () => {
-      root.style.setProperty(OFFSET_VAR, `${Math.round(el.getBoundingClientRect().height)}px`);
+      root.style.setProperty(ANNOUNCEMENT_HEIGHT_VAR, `${Math.round(el.getBoundingClientRect().height)}px`);
     };
     publish();
 
@@ -62,7 +66,7 @@ export function RebrandBanner() {
     observer.observe(el);
     return () => {
       observer.disconnect();
-      root.style.setProperty(OFFSET_VAR, "0px");
+      root.style.setProperty(ANNOUNCEMENT_HEIGHT_VAR, "0px");
     };
   }, [visible]);
 
@@ -76,6 +80,7 @@ export function RebrandBanner() {
   return (
     <div
       ref={ref}
+      id={REBRAND_BANNER_ID}
       role="region"
       aria-label="Site announcement"
       className="sticky top-0 z-40 border-b border-primary/25 bg-primary/10 backdrop-blur-sm"

@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { RebrandBanner } from "@/components/RebrandBanner";
+import { REBRAND_DISMISSED_SCRIPT, REBRAND_HEIGHT_SCRIPT } from "@/lib/rebrand";
 
 const display = Space_Grotesk({
   subsets: ["latin"],
@@ -101,9 +102,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable}`}>
+    // The two scripts set an attribute and a style on <html> before React runs.
+    <html lang="en" className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
       <head>
         <meta name="theme-color" content="#FF5500" />
+        <script dangerouslySetInnerHTML={{ __html: REBRAND_DISMISSED_SCRIPT }} />
       </head>
       <body className="antialiased font-sans">
         <a href="#main-content" className="skip-link">
@@ -111,6 +114,7 @@ export default function RootLayout({
         </a>
         <Providers>
           <RebrandBanner />
+          <script dangerouslySetInnerHTML={{ __html: REBRAND_HEIGHT_SCRIPT }} />
           {children}
         </Providers>
       </body>

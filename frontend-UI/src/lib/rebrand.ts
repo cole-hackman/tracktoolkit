@@ -60,6 +60,31 @@ function writeKey(key: string) {
   }
 }
 
+/** The banner element's id; `globals.css` and the scripts below find it by this. */
+export const REBRAND_BANNER_ID = "rebrand-banner";
+
+/** The height of the visible banner, read by everything pinned to the top. */
+export const ANNOUNCEMENT_HEIGHT_VAR = "--announcement-h";
+
+/**
+ * Inline script for `<head>`: marks `<html>` when this browser has dismissed
+ * the banner, so the rule in `globals.css` hides it before anything paints.
+ * The static HTML always contains the banner, because the server cannot know.
+ */
+export const REBRAND_DISMISSED_SCRIPT =
+  `try{if(localStorage.getItem(${JSON.stringify(BANNER_KEY)})===${JSON.stringify(REBRAND_ANNOUNCEMENT_VERSION)})` +
+  `document.documentElement.setAttribute("data-rebrand-banner","dismissed")}catch(e){}`;
+
+/**
+ * Inline script for right after the banner: publishes its height before the
+ * first paint, so the fixed headers never start on top of it. A banner hidden
+ * by the script above measures 0.
+ */
+export const REBRAND_HEIGHT_SCRIPT =
+  `(function(){var b=document.getElementById(${JSON.stringify(REBRAND_BANNER_ID)});` +
+  `if(b)document.documentElement.style.setProperty(${JSON.stringify(ANNOUNCEMENT_HEIGHT_VAR)},` +
+  `Math.round(b.getBoundingClientRect().height)+"px")})()`;
+
 /** True once this browser has dismissed the current banner. */
 export function isRebrandBannerDismissed(): boolean {
   return readKey(BANNER_KEY) === REBRAND_ANNOUNCEMENT_VERSION;
