@@ -38,9 +38,9 @@
    compare and from-likes still answer 500 for SoundCloud errors; bulk-remove,
    bulk-add and search-tracks mount the limiter before the validator; two
    comments in `soundcloud-client.js` still say "see CLAUDE.md" (token code).
-7. **Sweep 2026-12-25 (Cole):** merge or close #170 (response guard, green),
-   #175 (token tests, 20 s Jest timeout), #171 (unused deps), #177 (footers);
-   numbers and what was left are in `docs/log/sweep-2026-12-25.md`.
+7. **Sweep 2026-12-25 (Cole):** merge or close #170 (response guard), #175
+   (token tests, 20 s timeout), #171 (unused deps), #177 (footers), #180
+   (hero grid shown; two calls in the PR); `docs/log/sweep-2026-12-25.md`.
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
    Undecided worktrees: `feat-bulk-run`, `feat-home-stats-faq`,
