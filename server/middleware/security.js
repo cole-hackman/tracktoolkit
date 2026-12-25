@@ -101,21 +101,22 @@ export const securityHeaders = (req, res, next) => {
 
 
 /**
- * Middleware to prevent API key leakage in error responses
+ * Middleware that strips secret-shaped fields from every JSON response.
+ *
+ * `res.json` goes through `sanitizeResponseBody`, which returns the body
+ * itself when there is nothing to remove. The result is serialised once, by
+ * Express.
  */
 export const preventKeyLeakage = (req, res, next) => {
   const originalJson = res.json.bind(res);
-  
+
   res.json = function(data) {
-    // Remove any potential secrets from response
     if (data && typeof data === 'object') {
-      const sanitized = JSON.parse(JSON.stringify(data));
-      removeSecrets(sanitized);
-      return originalJson(sanitized);
+      return originalJson(sanitizeResponseBody(data));
     }
     return originalJson(data);
   };
-  
+
   next();
 };
 
@@ -151,6 +152,145 @@ function removeSecrets(obj) {
       removeSecrets(obj[key]);
     }
   }
+}
+
+/**
+ * The guard as it was first written, and still its definition: serialise,
+ * parse, delete every secret-shaped key. It costs three passes and a full
+ * copy, which on a 5,000-track response blocked the one worker for about
+ * 100 ms. `sanitizeResponseBody` gives the same bytes in one pass and falls
+ * back to this for anything it does not recognise;
+ * tests/key-leakage-equivalence.test.js holds the two to the same output.
+ */
+export function sanitizeByRoundTrip(data) {
+  const sanitized = JSON.parse(JSON.stringify(data));
+  removeSecrets(sanitized);
+  return sanitized;
+}
+
+const KEY_PLAIN = 0;
+const KEY_SECRET = 1;
+const KEY_UNSUPPORTED = 2;
+
+// What a key name means, remembered per name: responses repeat a few hundred
+// names thousands of times. Capped because some bodies are keyed by id.
+const KEY_KIND_CACHE_MAX = 5000;
+const keyKinds = new Map();
+
+function keyKind(key) {
+  let kind = keyKinds.get(key);
+  if (kind === undefined) {
+    if (key === '__proto__') kind = KEY_UNSUPPORTED; // assigning it to a copy would set a prototype
+    else kind = SECRET_FIELD_RE.test(key.toLowerCase()) ? KEY_SECRET : KEY_PLAIN;
+    if (keyKinds.size < KEY_KIND_CACHE_MAX) keyKinds.set(key, kind);
+  }
+  return kind;
+}
+
+/** Returned by `strip` for a value only the round trip is trusted with. */
+const UNSUPPORTED = Symbol('unsupported');
+
+// Response bodies are a few levels deep. Past this the body is a cycle or
+// something unusual, and the round trip decides (it throws on a cycle).
+const MAX_DEPTH = 64;
+
+/** JSON.stringify also calls `toJSON` on a function that has one. */
+function hasJsonHook(item) {
+  return typeof item === 'function' && typeof item.toJSON === 'function';
+}
+
+/**
+ * `value` as JSON.stringify should see it: every secret-shaped key set to
+ * `undefined` (which JSON.stringify leaves out, as it does a missing key),
+ * sharing every part that has none: the same reference when nothing below it
+ * changed, otherwise a shallow copy. The input is never modified (handlers
+ * send cached objects).
+ *
+ * Only what JSON.stringify would write unchanged is handled here: plain
+ * objects, plain arrays, primitives and Dates. Anything with its own
+ * `toJSON`, any class instance, Map, Buffer and the like returns UNSUPPORTED.
+ */
+function strip(value, depth) {
+  if (depth > MAX_DEPTH) return UNSUPPORTED;
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype || typeof value.toJSON === 'function') {
+      return UNSUPPORTED;
+    }
+    let copy = null;
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      if (item === null || typeof item !== 'object') {
+        if (hasJsonHook(item)) return UNSUPPORTED;
+        continue;
+      }
+      const out = strip(item, depth + 1);
+      if (out === UNSUPPORTED) return UNSUPPORTED;
+      if (out !== item) {
+        if (copy === null) copy = value.slice();
+        copy[i] = out;
+      }
+    }
+    return copy === null ? value : copy;
+  }
+
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    // A Date serialises to a string: nothing inside it to look at.
+    if (value instanceof Date && value.toJSON === Date.prototype.toJSON) return value;
+    return UNSUPPORTED;
+  }
+  if (typeof value.toJSON === 'function') return UNSUPPORTED;
+
+  const keys = Object.keys(value);
+  let copy = null;
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    const kind = keyKind(key);
+    if (kind === KEY_UNSUPPORTED) return UNSUPPORTED;
+
+    const item = value[key];
+    if (kind === KEY_SECRET) {
+      // The round trip serialises a value before it drops it, and throws
+      // if it cannot. Only a value that is certain to serialise is dropped
+      // here; an object, a function or a BigInt goes the long way.
+      if (item !== null && (typeof item === 'object' || typeof item === 'function' || typeof item === 'bigint')) {
+        return UNSUPPORTED;
+      }
+      // Left out by JSON.stringify exactly as a missing key is, and the copy
+      // keeps the shape of its source, which is what makes it cheap.
+      if (copy === null) copy = { ...value };
+      copy[key] = undefined;
+      continue;
+    }
+
+    let out = item;
+    if (item !== null && typeof item === 'object') {
+      out = strip(item, depth + 1);
+      if (out === UNSUPPORTED) return UNSUPPORTED;
+    } else if (hasJsonHook(item)) {
+      return UNSUPPORTED;
+    }
+    if (out !== item) {
+      if (copy === null) copy = { ...value };
+      copy[key] = out;
+    }
+  }
+  return copy === null ? value : copy;
+}
+
+/**
+ * What `res.json` may send for `data`: the same JSON `sanitizeByRoundTrip`
+ * would produce, without the round trip when the body is plain data.
+ */
+export function sanitizeResponseBody(data) {
+  let stripped;
+  try {
+    stripped = strip(data, 0);
+  } catch {
+    // A getter that throws, say: let the round trip meet it as before.
+    stripped = UNSUPPORTED;
+  }
+  return stripped === UNSUPPORTED ? sanitizeByRoundTrip(data) : stripped;
 }
 
 /**
