@@ -56,6 +56,8 @@ export function ToolPage({ page }: { page: ToolPageData }) {
             height={page.screenshot.height}
             className="h-auto w-full"
             unoptimized
+            // The largest element on the page: preload it, never lazy-load.
+            priority
           />
         </figure>
       )}

@@ -11,8 +11,8 @@ import { jest } from '@jest/globals';
  *
  * So a restart costs exactly what only the ledger knew. These pin both
  * halves: the first two must keep passing; the last three describe the
- * accepted limit (CLAUDE.md, Growth) and should be rewritten, not deleted,
- * if the ledger is ever made durable.
+ * accepted limit (.claude/rules/growth.md, "what a restart forgets") and
+ * should be rewritten, not deleted, if the ledger is ever made durable.
  */
 
 const SC_ID = 4242;

@@ -22,11 +22,6 @@ export function countScCall() {
   if (store?.metrics) store.metrics.scCalls += 1;
 }
 
-/** SoundCloud round trips made so far by the current request (0 when unscoped). */
-export function getScCallCount() {
-  return tokenContext.getStore()?.metrics?.scCalls ?? 0;
-}
-
 /** A fresh metrics bag for a caller that owns the request lifetime. */
 export function createScMetrics() {
   return { scCalls: 0 };

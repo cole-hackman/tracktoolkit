@@ -4656,43 +4656,6 @@ router.post('/reposts/bulk-remove', authenticateUser, heavyOperationRateLimiter,
 
 
 /**
- * GET /api/users/:id/profile
- * Get any user's profile
- */
-router.get('/users/:id/profile', authenticateUser, async (req, res) => {
-  try {
-    const id = parseInt(req.params.id, 10);
-    if (!Number.isInteger(id) || id < 1) {
-      return res.status(400).json({ error: 'Invalid user ID' });
-    }
-    const profile = await soundcloudClient.getUserProfile(id, req.accessToken, req.refreshToken);
-    res.json(profile);
-  } catch (error) {
-    logger.error(`Get user profile error for ${req.params.id}:`, safeError(error));
-    res.status(500).json({ error: 'Failed to fetch user profile' });
-  }
-});
-
-/**
- * GET /api/users/:id/tracks
- * Get any user's tracks
- */
-router.get('/users/:id/tracks', authenticateUser, async (req, res) => {
-  try {
-    const id = parseInt(req.params.id, 10);
-    if (!Number.isInteger(id) || id < 1) {
-      return res.status(400).json({ error: 'Invalid user ID' });
-    }
-    const limit = req.query.limit ? parseInt(req.query.limit, 10) : 10;
-    const tracks = await soundcloudClient.getUserTracks(id, req.accessToken, req.refreshToken, limit);
-    res.json({ collection: tracks });
-  } catch (error) {
-    logger.error(`Get user tracks error for ${req.params.id}:`, safeError(error));
-    res.status(500).json({ error: 'Failed to fetch user tracks' });
-  }
-});
-
-/**
  * POST /api/events
  * Lightweight feature-usage event. Records a "user opened feature X" signal
  * into the operation log (namespaced `view:<feature>`) for internal product

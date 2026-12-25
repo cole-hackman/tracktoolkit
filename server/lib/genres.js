@@ -43,20 +43,6 @@ export const GENRE_FOCUS_OPTIONS = [
 
 export const GENRE_FOCUS_SLUGS = GENRE_FOCUS_OPTIONS.map((o) => o.slug);
 
-/**
- * lowercase, `&` -> "and", every run of non-alphanumerics -> a single `-`,
- * leading/trailing dashes trimmed. "Drum & Bass" -> "drum-and-bass".
- */
-export function normalizeGenreToken(value) {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
 export function getGenreFocusOption(slug) {
   return GENRE_FOCUS_OPTIONS.find((o) => o.slug === slug) || null;
 }
@@ -73,8 +59,4 @@ export function findGenreFocusMatch(genreSet, slug) {
     if (genreFamilies(raw).has(slug)) return raw;
   }
   return null;
-}
-
-export function matchesGenreFocus(genreSet, slug) {
-  return findGenreFocusMatch(genreSet, slug) !== null;
 }

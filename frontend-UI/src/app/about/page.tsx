@@ -160,11 +160,11 @@ export default function AboutPage() {
                 Limitations
               </h2>
               <p>
-                SoundCloud has a limit of 500 tracks per playlist. When merging
-                playlists or creating new ones, we automatically cap results at
-                this limit and remove duplicates to ensure your playlists are
-                valid. This is a SoundCloud platform limitation, not a
-                limitation of our tools.
+                SoundCloud caps a playlist at 500 tracks, so when Combine
+                produces more than that it splits the result into several
+                playlists named “Your title (1/3)”, “(2/3)” and so on, and no
+                track is dropped. Likes → Playlist splits the same way. This is
+                a SoundCloud platform limitation, not a limitation of our tools.
               </p>
             </section>
 

@@ -31,6 +31,7 @@ import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
 import posthog from "@/lib/analytics";
+import { formatDuration } from "@/lib/utils";
 
 // This dedicated logger sends only records purpose-written for PostHog Logs.
 const activityPlaylistLogger = posthog.logger;
@@ -92,12 +93,6 @@ interface Outcome {
 
 const activityText = (a: Activity) => `${a.origin.title ?? ""} ${a.origin.user?.username ?? ""}`;
 const activityTrackId = (a: Activity) => a.origin.id;
-
-const formatDuration = (ms: number) => {
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-};
 
 export default function ActivityToPlaylistPage() {
   const queryClient = useQueryClient();
