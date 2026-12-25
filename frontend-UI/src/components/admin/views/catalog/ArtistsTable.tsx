@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { fmtAbsolute, fmtInt, timeAgo } from "../../format";
-import { Empty, ErrorNotice, Panel, RowSkeleton, SortTh, TableShell, TONE_BG, tdClass, thClass, type Tone } from "../../primitives";
+import { Empty, ErrorNotice, Panel, RowSkeleton, SortTh, TableShell, TONE_BG, tdClass, type Tone } from "../../primitives";
 import { catalogArtistsParams, catalogCsvUrl, useCatalogArtists } from "../../queries";
 import { DEFAULT_ARTIST_FILTER, type ArtistFilter, type ArtistSort, type Period } from "../../types";
 import { ExportLink, Pager, SearchBox } from "./shared";

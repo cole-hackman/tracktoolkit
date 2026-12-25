@@ -99,6 +99,8 @@ test.describe("mobile tab bar", () => {
         links.map((link) => new URL((link as HTMLAnchorElement).href).pathname.replace(/\/$/, "")),
       );
 
+    // evaluateAll does not wait, so wait for the links to be there first.
+    await expect(tabBar(page).locator("a").first()).toBeVisible();
     for (const href of await hrefs(tabBar(page))) reachable.add(href);
 
     for (const name of ["Playlists", "Social", "More"]) {
@@ -113,6 +115,7 @@ test.describe("mobile tab bar", () => {
     // The rail is `hidden` here but still in the DOM, and it renders from the
     // same tree. nav.ts itself cannot be imported: lucide-react will not load
     // in Playwright's runner.
+    await expect(page.locator("aside nav a").first()).toBeAttached();
     const tools = await hrefs(page.locator("aside nav"));
     expect(tools.length).toBeGreaterThan(20);
     expect(tools.filter((href) => !reachable.has(href))).toEqual([]);
@@ -238,6 +241,9 @@ test.describe("mobile nav sheets", () => {
   });
 
   test("the open More sheet has no serious or critical axe violations", async ({ page }) => {
+    // The sheet fades in over 200 ms; an audit inside the fade reads the
+    // blended colours as a contrast failure.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await sheetTab(page, "More").click();
     await expect(page.getByRole("dialog")).toBeVisible();
 

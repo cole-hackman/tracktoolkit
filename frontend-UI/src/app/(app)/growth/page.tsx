@@ -183,13 +183,6 @@ interface DiscoveryStats {
   }[];
 }
 
-interface GrowthBudget {
-  dailyCap: number;
-  used24h: number;
-  remaining: number;
-  cooldownRemainingMs: number;
-}
-
 interface EngageJob {
   sessionId: string;
   sessionLabel: string;

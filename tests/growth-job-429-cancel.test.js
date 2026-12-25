@@ -15,7 +15,7 @@ process.env.SOUNDCLOUD_CLIENT_SECRET ||= 'csecret';
 process.env.SOUNDCLOUD_REDIRECT_URI ||= 'http://localhost/cb';
 
 // The job's own pacing sleeps resolve immediately; scRequest's 429 backoff is
-// a raw setTimeout and stays real (Retry-After: 1 => 1 s).
+// a raw setTimeout, driven by fake timers in the test.
 jest.unstable_mockModule('../server/lib/pacing.js', () => ({
   SC_WRITE_PACING_MS: 300,
   SC_PLAYLIST_PACING_MS: 500,
@@ -45,6 +45,7 @@ const { soundcloudClient } = await import('../server/lib/soundcloud-client.js');
 const { disconnectUser } = await import('../server/lib/account-lifecycle.js');
 
 const originalFetch = global.fetch;
+afterEach(() => { jest.useRealTimers(); });
 afterAll(() => { global.fetch = originalFetch; });
 
 // Regression guard, now passing. Before the fix: the follow re-sent after the 429 backoff goes out
@@ -69,6 +70,7 @@ test('a follow waiting in 429 backoff is not re-sent after disconnect', async ()
     return new Response('{}', { status: 200 });
   });
 
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'Date'] });
   let settledResolve;
   const settled = new Promise((r) => { settledResolve = r; });
   const job = startEngagementJob(new GrowthEngine(soundcloudClient), {
@@ -87,8 +89,9 @@ test('a follow waiting in 429 backoff is not re-sent after disconnect', async ()
   await saw429;                                       // the PUT is now in backoff
   await disconnectUser('user-429', { reason: 'revoked' });
   state.teardownDone = true;
+  await jest.advanceTimersByTimeAsync(1_000);         // the Retry-After
   await settled;
 
   expect(job.status).toBe('cancelled');
   expect(writes.filter((w) => w.afterTeardown)).toEqual([]);
-}, 10_000);
+});

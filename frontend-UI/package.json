@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "npx tsc --noEmit && next lint",
-    "format": "bunx biome format --write",
+    "format": "biome format --write",
     "test:e2e": "playwright test",
     "contrast": "node scripts/contrast-check.mjs"
   },

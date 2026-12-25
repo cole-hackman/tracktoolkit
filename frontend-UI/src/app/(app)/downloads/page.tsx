@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Download, Heart, ListMusic, Trash2, X, CheckSquare, Zap } from "lucide-react";
 import { apiFetch, readApiErrorMessage } from "@/lib/api";
 import { startSoundCloudDownload } from "@/lib/download";
-import { downloadedLabel, downloadedMap } from "@/lib/download-history";
+import { downloadedMap } from "@/lib/download-history";
 import { supportsFolderSave } from "@/lib/download-folder";
 import { DownloadCheckDialog, DownloadQueuePanel, DownloadQueueSheet, useDownloadQueue } from "@/components/downloads/DownloadQueue";
 import { DownloadLinkAction, DownloadStatusLine, downloadTone } from "@/components/downloads/DownloadStatus";
@@ -60,6 +60,7 @@ import {
   gateQueueItem,
   gateSiteOf,
 } from "@/lib/gate-queue";
+import { formatDuration } from "@/lib/utils";
 
 interface Playlist {
   id: number;
@@ -595,12 +596,6 @@ export default function DownloadsPage() {
 
   const baseList = hypedditMode ? gateTracks : listedTracks;
   const { results: shownTracks } = useListSearch(baseList, trackQuery, trackSearchText);
-
-  const formatDuration = (ms: number) => {
-    const minutes = Math.floor(ms / 60000);
-    const seconds = Math.floor((ms % 60000) / 1000);
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-  };
 
   const handleDownload = async (track: Track) => {
     setDownloadError(null);
