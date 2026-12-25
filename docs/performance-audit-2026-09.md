@@ -126,7 +126,9 @@ These were not performance bugs, but the audit surfaced them.
   keep it. That benchmark was on a *typical* payload and the cost scales with
   size, so it is worth re-measuring against a multi-MB `/api/likes` response —
   but reopening a settled decision on a guess is not worth it. **Re-measure with
-  the new instrumentation before touching this.**
+  the new instrumentation before touching this.** Re-measured on 2026-12-25:
+  about 100 ms of CPU for a 5,000-track body. PR #170 does it in one pass;
+  the numbers are in `docs/log/sweep-2026-12-25.md`.
 - **The 500-track playlist cap and the write-path pacing.** Writes to one
   playlist must be sequential and paced; this is SoundCloud's constraint. Merge
   and from-likes remain slow by nature. The read phase is where the win was.
