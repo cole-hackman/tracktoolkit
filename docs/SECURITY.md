@@ -5,7 +5,8 @@ This document outlines the security measures implemented in the Track Toolkit pr
 ## Threat model
 
 Describes intent and what the code was read to do; it is not an audit.
-`TODO(Cole)` marks what the repo does not answer.
+Lines marked `(assumed 2026-12-24)` are defaults the repo does not settle:
+accepted risks and scope, not protections.
 
 - **Data we hold:** SoundCloud access and refresh tokens (the most sensitive,
   encrypted at rest); profile (id, username, display name, avatar); operation
@@ -17,7 +18,11 @@ Describes intent and what the code was read to do; it is not an audit.
 - **Realistic attackers:** a foreign site forging requests with a user's
   cookie; a signed-in user reaching another user's data or admin routes, or
   smuggling a path into a SoundCloud id; anyone spending rate limits or follow
-  budgets. TODO(Cole): others, and what is not worth defending.
+  budgets. Also someone replaying a stolen session cookie, and a bad or
+  compromised dependency (checked only by hand, `npm audit`) (assumed 2026-12-24).
+- **Not defended against:** an attacker who controls the user's device or
+  browser; a compromise of SoundCloud, Azure or PostHog themselves;
+  distributed denial of service that stays under the per-IP limits (assumed 2026-12-24).
 - **Must always hold:**
   - SoundCloud tokens are never sent to the browser, are redacted by the logger,
     and are stored AES-256-GCM-encrypted (held decrypted in memory for up to 30
@@ -28,7 +33,9 @@ Describes intent and what the code was read to do; it is not an audit.
   - Both CSRF layers below stay.
   - The CSP names no third-party script, style or font source.
 - **Accepted risks:** no server-side session revocation (see Session lifetime).
-  TODO(Cole): others.
+  Rate-limit counts are in memory, so a restart resets them. A revocation made
+  on SoundCloud is noticed only when that user makes a request again; until
+  then the rows stay until the retention job removes them (assumed 2026-12-24).
 - **Changes that always need Cole:** the list in the Ship policy in `CLAUDE.md`.
 
 ## 1. Rate Limiting
