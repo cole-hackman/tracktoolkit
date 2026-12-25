@@ -2,33 +2,6 @@
 
 > Bulk playlist, likes and following management for SoundCloud power users. Formerly SoundCloud Toolkit.
 
-Primary site: https://tracktoolkit.com/
-About: https://tracktoolkit.com/about/
-FAQ: https://tracktoolkit.com/faq/
-Tools: https://tracktoolkit.com/tools/
-Guides: https://tracktoolkit.com/guides/
-Privacy: https://tracktoolkit.com/privacy/
-Terms: https://tracktoolkit.com/terms/
-Accessibility: https://tracktoolkit.com/accessibility/
-
-Tool pages:
-- Merge SoundCloud playlists (Combine Playlists): https://tracktoolkit.com/tools/combine-playlists/
-- Turn your SoundCloud likes into a playlist (Likes → Playlist): https://tracktoolkit.com/tools/likes-to-playlist/
-- Bulk unlike tracks on SoundCloud (Like Manager): https://tracktoolkit.com/tools/like-manager/
-- See who doesn't follow you back on SoundCloud (Following Manager): https://tracktoolkit.com/tools/following-manager/
-- Turn a DJ set's tracklist into a SoundCloud playlist (Set → Playlist): https://tracktoolkit.com/tools/set-to-playlist/
-- Check a SoundCloud playlist for blocked and unavailable tracks (Health Check): https://tracktoolkit.com/tools/playlist-health-check/
-- Remove a track or an artist from all your SoundCloud playlists (Keyword Search): https://tracktoolkit.com/tools/playlist-keyword-search/
-- Remove SoundCloud reposts in bulk (Repost Manager): https://tracktoolkit.com/tools/repost-manager/
-- Export your SoundCloud likes, playlists, followings and reposts (Export): https://tracktoolkit.com/tools/export/
-- Copy a SoundCloud playlist to your account (Playlist Cloner): https://tracktoolkit.com/tools/playlist-cloner/
-
-Guides:
-- SoundCloud's 500-track playlist limit, and how to get past it: https://tracktoolkit.com/guides/soundcloud-500-track-playlist-limit/
-- How to remove blocked or deleted tracks from SoundCloud playlists: https://tracktoolkit.com/guides/remove-unavailable-tracks-from-soundcloud-playlists/
-- How to turn a 1001Tracklists set into a SoundCloud playlist: https://tracktoolkit.com/guides/1001tracklists-to-soundcloud-playlist/
-- How to back up or export your SoundCloud likes: https://tracktoolkit.com/guides/export-soundcloud-likes/
-
 Summary:
 - Track Toolkit helps SoundCloud users merge, split, clean and organize playlists past the 500-track limit, bulk-unlike tracks, bulk-unfollow accounts, remove reposts, and find dead or blocked tracks.
 - Key tools: playlist combine, likes to playlist, set to playlist (a DJ set's tracklist as one playlist), playlist health check, playlist compare and clone, keyword search across playlists, following manager, like manager, repost manager, library audit, export, downloads, link resolver.
@@ -41,3 +14,34 @@ Preferred citations:
 - Use the about page for product background.
 - Use the FAQ page for common questions, including about the rebrand.
 - Use the privacy page for data handling and token storage details.
+
+## Tools
+
+- [SoundCloud Tools: Merge Playlists, Bulk Unlike, Unfollow](https://tracktoolkit.com/tools/): Free tools for your SoundCloud account: merge playlists past 500 tracks, turn likes or a DJ set into a playlist, bulk unlike tracks and see who doesn’t follow you back.
+- [Merge SoundCloud playlists (Combine Playlists)](https://tracktoolkit.com/tools/combine-playlists/): Combine two or more SoundCloud playlists into one, with duplicates removed. Past 500 tracks the result is split into numbered playlists, so no track is dropped.
+- [Turn your SoundCloud likes into a playlist (Likes → Playlist)](https://tracktoolkit.com/tools/likes-to-playlist/): Save your SoundCloud likes as a playlist: pick tracks or select them all, name the playlist, and it is created on your account. Past 500 tracks it splits into numbered playlists.
+- [Bulk unlike tracks on SoundCloud (Like Manager)](https://tracktoolkit.com/tools/like-manager/): Unlike SoundCloud tracks in bulk: search and filter your likes, select many at once and unlike them together, after a review step. Free, with the official SoundCloud login.
+- [See who doesn’t follow you back on SoundCloud (Following Manager)](https://tracktoolkit.com/tools/following-manager/): See which SoundCloud accounts you follow don’t follow you back, then unfollow them in bulk after a review step. Free, with the official SoundCloud login.
+- [Turn a DJ set’s tracklist into a SoundCloud playlist (Set → Playlist)](https://tracktoolkit.com/tools/set-to-playlist/): Paste a DJ set’s tracklist from 1001Tracklists, or Artist - Title lines, and get one SoundCloud playlist in set order with the tracklist in its description. You check every match first.
+- [Check a SoundCloud playlist for blocked and unavailable tracks (Health Check)](https://tracktoolkit.com/tools/playlist-health-check/): Scan a SoundCloud playlist for blocked, preview-only and unavailable tracks, see how much of it still plays, and remove the dead tracks in one step after a review.
+- [Remove a track or an artist from all your SoundCloud playlists (Keyword Search)](https://tracktoolkit.com/tools/playlist-keyword-search/): Search the track titles and artist names in all your SoundCloud playlists, see every playlist a match is in, then remove the matches in bulk or copy them into another playlist.
+- [Remove SoundCloud reposts in bulk (Repost Manager)](https://tracktoolkit.com/tools/repost-manager/): Remove SoundCloud reposts in bulk: search and sort your reposted tracks and playlists, select many at once or keep only chosen artists, and remove the rest after a review step.
+- [Export your SoundCloud likes, playlists, followings and reposts (Export)](https://tracktoolkit.com/tools/export/): Save your SoundCloud likes, a playlist, the accounts you follow or your reposts as a text file or CSV, for DJ library matching, spreadsheets or an AI assistant.
+- [Copy a SoundCloud playlist to your account (Playlist Cloner)](https://tracktoolkit.com/tools/playlist-cloner/): Paste the link to a SoundCloud playlist and get your own copy of it. Playlist Cloner can also copy the public likes of someone you follow into playlists on your account.
+
+## Guides
+
+- [SoundCloud Guides](https://tracktoolkit.com/guides/): Short guides to common SoundCloud problems: the 500-track playlist limit, blocked and deleted tracks, turning a DJ set into a playlist, and backing up your likes.
+- [SoundCloud’s 500-track playlist limit, and how to get past it](https://tracktoolkit.com/guides/soundcloud-500-track-playlist-limit/): A SoundCloud playlist holds at most 500 tracks. How to keep a bigger collection together: split it into numbered playlists automatically when you merge or save likes.
+- [How to remove blocked or deleted tracks from SoundCloud playlists](https://tracktoolkit.com/guides/remove-unavailable-tracks-from-soundcloud-playlists/): Find the tracks in a SoundCloud playlist that are blocked, preview-only or no longer streamable, and remove them in one pass. What to do about tracks SoundCloud no longer returns.
+- [How to turn a 1001Tracklists set into a SoundCloud playlist](https://tracktoolkit.com/guides/1001tracklists-to-soundcloud-playlist/): Copy a DJ set’s tracklist from 1001Tracklists, paste it, check the matches, and get one SoundCloud playlist in set order with the tracklist in its description.
+- [How to back up or export your SoundCloud likes](https://tracktoolkit.com/guides/export-soundcloud-likes/): Two ways to keep a copy of your SoundCloud likes: download them as a text or CSV file, or save them as playlists on your SoundCloud account.
+
+## About
+
+- [Track Toolkit home](https://tracktoolkit.com/): Track Toolkit helps SoundCloud power users organize, merge, and clean playlists. Remove duplicates, manage tracks, and build better playlists faster.
+- [About Track Toolkit](https://tracktoolkit.com/about/): Track Toolkit is an independent web app that helps SoundCloud users merge, organize, and clean up playlists beyond what the official platform offers.
+- [FAQ](https://tracktoolkit.com/faq/): How Track Toolkit's SoundCloud tools work: merging playlists past 500 tracks, bulk unliking and unfollowing, Set → Playlist. Plus your account, your data and the rename from SoundCloud Toolkit.
+- [Privacy Policy](https://tracktoolkit.com/privacy/): How Track Toolkit collects, stores, and protects your SoundCloud account data, including token encryption and data retention.
+- [Terms of Service](https://tracktoolkit.com/terms/): The terms that govern using Track Toolkit — eligibility, acceptable use, account deletion, and liability.
+- [Accessibility Statement](https://tracktoolkit.com/accessibility/): Track Toolkit's commitment to WCAG 2.1 AA accessibility, current known limitations, and how to report an accessibility barrier.
