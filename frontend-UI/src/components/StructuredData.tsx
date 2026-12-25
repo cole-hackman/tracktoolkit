@@ -139,8 +139,9 @@ export function BreadcrumbStructuredData({ items }: { items: BreadcrumbItem[] })
 }
 
 /**
- * Article for a guide. The publisher is the Organization itself, carried in
- * full because a guide page has no other copy of it to resolve the `@id` to.
+ * Article for a guide. The author is the Organization, carried in full
+ * because a guide page has no other copy of it; the publisher points at
+ * that same node by `@id`.
  */
 export function ArticleStructuredData({
   path,
