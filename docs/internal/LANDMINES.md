@@ -112,6 +112,11 @@ hand.
   engine.
 - `westus2` has no Burstable Postgres capacity for this subscription; the
   stack lives in `westus3`. Don't "fix" the region.
+- **A file deleted from `frontend-UI/public` stays reachable after the
+  deploy.** The zip deploy adds and replaces files and removes none: on
+  2026-12-25 `/tools/likes-to-playlist.png` still answered 200 after the
+  deploy that replaced it with a `.webp`. Nothing links to such a file, but
+  do not count on a deploy to take one down.
 - The rebrand banner publishes its height as `--announcement-h` and the two
   `position: fixed` headers (landing nav in `app/(home)/page.tsx`, mobile header in
   `AppShell.tsx`) read it as their `top`. If you add another fixed element
@@ -191,8 +196,9 @@ hand.
   transparent .png") — referenced verbatim in code; renaming breaks pages.
 - The deploy workflow runs `npm test` on every push to `main` and a failure
   blocks the deploy. Server lint, `tsc`, `next lint` and `npm run contrast`
-  run in the PR "Verify" check (`scripts/check.sh`), which is not a required
-  check. The build and `npm run test:e2e` run nowhere automatically. A
+  run in the PR "Verify" check (`scripts/check.sh`), which is a required,
+  strict check on `main`, admins included (read from the branch protection
+  on 2026-12-25). The build and `npm run test:e2e` run nowhere automatically. A
   docs-only push skips the deploy workflow, so it is never "verified by CI".
 - Survey localStorage keys are namespaced by `SURVEY_CAMPAIGN_ID`. Deploying a
   new survey while the old campaign id is still set in the environment means

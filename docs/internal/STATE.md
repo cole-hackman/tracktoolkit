@@ -1,4 +1,4 @@
-# STATE (rewritten 2026-12-23; older entries in `docs/log/2026-12.md`)
+# STATE (rewritten 2026-12-25; older entries in `docs/log/2026-12.md`)
 
 ## Now
 - **Split by Genre** (admin-only, `/split-by-genre`; branch
@@ -34,13 +34,13 @@
    of October), DigitalOcean and Vercel; delete `keep-api-warm.yml`; rename
    the SoundCloud OAuth app and the extension listing.
 5. Revisit the privacy line "the download queue … is never sent to us".
-6. Code follow-ups, none started: log `PUT /api/playlists/:id` saves (the
-   activation metric cannot see them); clone, compare and from-likes still
-   answer 500 for SoundCloud errors; bulk-remove, bulk-add and search-tracks
-   mount the limiter before the validator; comments in `soundcloud-client.js`
-   and `tests/growth-ledger-restart.test.js` still say "see CLAUDE.md".
-7. Flaky e2e, not fixed: `mobile-nav.spec.ts:95`, `growth-genre.spec.ts:35`,
-   `gate-usage-report.spec.ts:57` (causes in the log).
+6. Code follow-ups, none started: log `PUT /api/playlists/:id` saves; clone,
+   compare and from-likes still answer 500 for SoundCloud errors; bulk-remove,
+   bulk-add and search-tracks mount the limiter before the validator; two
+   comments in `soundcloud-client.js` still say "see CLAUDE.md" (token code).
+7. **Sweep 2026-12-25 (Cole):** merge or close #170 (response guard, green),
+   #175 (token tests, 20 s Jest timeout), #171 (unused deps), #177 (footers);
+   numbers and what was left are in `docs/log/sweep-2026-12-25.md`.
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
    Undecided worktrees: `feat-bulk-run`, `feat-home-stats-faq`,
