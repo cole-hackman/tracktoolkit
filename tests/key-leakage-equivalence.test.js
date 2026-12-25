@@ -194,7 +194,7 @@ describe('sanitizeResponseBody against the round trip', () => {
   test('hands Express its own copy, never the handler\'s objects', () => {
     const body = { rows: [{ id: 1, key: 'k', at: new Date(0), user: { id: 2 } }], keyword: 'house', next: null };
     const sent = sanitizeResponseBody(body);
-    expect(sent).toEqual(body);
+    expect(sent).toEqual({ rows: [{ id: 1, key: 'k', at: '1970-01-01T00:00:00.000Z', user: { id: 2 } }], keyword: 'house', next: null });
     expect(sent).not.toBe(body);
     expect(sent.rows).not.toBe(body.rows);
     expect(sent.rows[0]).not.toBe(body.rows[0]);
@@ -211,6 +211,28 @@ describe('sanitizeResponseBody against the round trip', () => {
     rows.slice = () => rows;
     expect(JSON.stringify(sanitizeResponseBody({ rows }))).toBe('{"rows":[{"id":1}]}');
     expect(rows[0].password).toBe('p');
+
+    // A hook that appears on the second look: a toJSON getter, a function's
+    // toJSON, a Date's toISOString. Each is asked once.
+    const flipping = (first, later) => { let asked = 0; return () => (asked++ ? later : first); };
+    const leak = () => ({ token: 'second read' });
+    const hooked = Object.defineProperty({ a: 1 }, 'toJSON', { get: flipping(undefined, leak), enumerable: true });
+    // Seen as a function on the second look, so this one goes the long way,
+    // which asks again and strips what the hook returns.
+    expect(JSON.stringify(sanitizeResponseBody(hooked))).toBe('{}');
+    const fn = Object.defineProperty(() => {}, 'toJSON', { get: flipping(undefined, leak) });
+    expect(JSON.stringify(sanitizeResponseBody({ f: fn, ok: 1 }))).toBe('{"ok":1}');
+    const date = Object.defineProperty(new Date(0), 'toISOString', { get: flipping(Date.prototype.toISOString, leak) });
+    expect(JSON.stringify(sanitizeResponseBody({ d: date }))).toBe('{"d":"1970-01-01T00:00:00.000Z"}');
+  });
+
+  test('reads an array length the way JSON.stringify does', () => {
+    for (const length of ['0', '2', 'token', undefined, null, -1, 1.5, NaN, true]) {
+      const odd = new Proxy([{ token: 't', id: 1 }, { id: 2 }, { id: 3 }], {
+        get: (target, name, receiver) => (name === 'length' ? length : Reflect.get(target, name, receiver)),
+      });
+      expectSameAsRoundTrip({ rows: odd });
+    }
   });
 
   test('removes a secret from a value that defines toJSON', () => {
@@ -277,13 +299,25 @@ describe('sanitizeResponseBody against the round trip', () => {
 
   // Last: it fills the per-name cache for the rest of this file.
   test('still removes secrets it has never seen once the name cache is full', () => {
+    // Only short names without digits are remembered, so fill it with those.
+    const letters = 'abcdefghijklmnopqrstuvwxyz';
     const wide = {};
-    for (let i = 0; i < 6000; i += 1) wide[`id_${i}`] = i;
+    for (let i = 0; i < 6000; i += 1) {
+      wide[`field_${letters[i % 26]}${letters[Math.floor(i / 26) % 26]}${letters[Math.floor(i / 676) % 26]}`] = i;
+    }
     expectSameAsRoundTrip(wide);
     for (let i = 0; i < 50; i += 1) {
-      const body = { [`fresh_token_${i}`]: 'leak', [`freshApiKey${i}`]: 'leak', [`plain_${i}`]: [{ [`deep_secret_${i}`]: 'leak', ok: i }] };
+      const tail = `${letters[i % 26]}${letters[Math.floor(i / 26)]}`;
+      const long = `a_name_longer_than_forty_characters_holding_a_token_${tail}`;
+      const body = {
+        [`fresh_token_${tail}`]: 'leak',
+        [`freshApiKey${tail}`]: 'leak',
+        [`numbered_secret_${i}`]: 'leak',
+        [long]: 'leak',
+        [`plain_${tail}`]: [{ [`deep_secret_${tail}`]: 'leak', ok: i }],
+      };
       expectSameAsRoundTrip(body);
-      expect(wire(sanitizeResponseBody, body)).toBe(`{"plain_${i}":[{"ok":${i}}]}`);
+      expect(wire(sanitizeResponseBody, body)).toBe(`{"plain_${tail}":[{"ok":${i}}]}`);
     }
   });
 });

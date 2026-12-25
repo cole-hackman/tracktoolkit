@@ -200,21 +200,35 @@ const UNSUPPORTED = Symbol('unsupported');
 // something unusual, and the round trip decides (it throws on a cycle).
 const MAX_DEPTH = 64;
 
-// As they were when this module loaded: a Date that answers with anything
-// else could serialise to an object.
+// As it was when this module loaded.
 const DATE_TO_JSON = Date.prototype.toJSON;
-const DATE_TO_ISO_STRING = Date.prototype.toISOString;
+
+/** Returned by `leafFor` when a value has to go the long way. */
+const NOT_A_LEAF = Symbol('not-a-leaf');
 
 /**
- * True for a value that is not an object and that JSON.stringify writes
- * without calling anything of ours: not a BigInt (it has a `toJSON` hook,
- * set in server/index.js) and not a function carrying a `toJSON`.
+ * What to put in the copy for a value that is not an object, so that
+ * JSON.stringify then writes it without calling anything.
+ *
+ * A BigInt is serialised through `BigInt.prototype.toJSON` (set in
+ * server/index.js); that is called here, once, and its answer is kept if it
+ * is a plain value. A function is left out by JSON.stringify unless it has a
+ * `toJSON`; without one it is copied as `undefined`, which is left out too.
  */
-function isInertLeaf(item) {
+function leafFor(item, key) {
   const type = typeof item;
-  if (type === 'bigint') return false;
-  if (type === 'function') return typeof item.toJSON !== 'function';
-  return true;
+  if (type === 'bigint') {
+    const hook = BigInt.prototype.toJSON;
+    if (typeof hook !== 'function') return NOT_A_LEAF; // the round trip throws
+    const written = hook.call(item, key);
+    const writtenType = typeof written;
+    if (written !== null && (writtenType === 'object' || writtenType === 'function' || writtenType === 'bigint' || writtenType === 'symbol')) {
+      return NOT_A_LEAF;
+    }
+    return written;
+  }
+  if (type === 'function') return typeof item.toJSON === 'function' ? NOT_A_LEAF : undefined;
+  return item;
 }
 
 /**
@@ -222,13 +236,15 @@ function isInertLeaf(item) {
  * set to `undefined`, which JSON.stringify leaves out exactly as it does a
  * missing key.
  *
- * Every object and array in the result is new, built from one read of each
- * property. So what was checked is what Express serialises, and nothing the
- * handler passed in is written to (handlers send cached objects).
+ * The result holds new objects and arrays, plain values, and the text of
+ * each Date, each read from the body once. So what was checked is what
+ * Express serialises, and nothing the handler passed in is written to
+ * (handlers send cached objects). A body that turns out to need the round
+ * trip is read again by it.
  *
- * Only plain data is handled: plain objects, plain arrays, Dates, and
- * primitives other than BigInt. Anything with a `toJSON`, any class
- * instance, Map, Buffer, boxed primitive and the like returns UNSUPPORTED.
+ * Only plain data is handled: plain objects, plain arrays, Dates and
+ * primitives. Anything with a `toJSON`, any class instance, Map, Buffer,
+ * boxed primitive and the like returns UNSUPPORTED.
  */
 function snapshot(value, depth) {
   if (depth > MAX_DEPTH) return UNSUPPORTED;
@@ -237,17 +253,20 @@ function snapshot(value, depth) {
     if (Object.getPrototypeOf(value) !== Array.prototype || typeof value.toJSON === 'function') {
       return UNSUPPORTED;
     }
-    const length = value.length;
-    const copy = new Array(length);
+    // As JSON.stringify reads a length (only a Proxy can make it odd).
+    let length = Number(value.length);
+    length = length > 0 ? Math.floor(length) : 0;
+    const copy = [];
     for (let i = 0; i < length; i += 1) {
       const item = value[i];
       if (item !== null && typeof item === 'object') {
         const out = snapshot(item, depth + 1);
         if (out === UNSUPPORTED) return UNSUPPORTED;
-        copy[i] = out;
+        copy.push(out);
       } else {
-        if (!isInertLeaf(item)) return UNSUPPORTED;
-        copy[i] = item;
+        const leaf = leafFor(item, String(i));
+        if (leaf === NOT_A_LEAF) return UNSUPPORTED;
+        copy.push(leaf);
       }
     }
     return copy;
@@ -255,9 +274,10 @@ function snapshot(value, depth) {
 
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) {
-    // A Date serialises to a string: nothing inside it to look at.
-    if (proto === Date.prototype && value.toJSON === DATE_TO_JSON && value.toISOString === DATE_TO_ISO_STRING) {
-      return value;
+    // A Date serialises to a string (null when invalid): keep that text.
+    if (proto === Date.prototype && value.toJSON === DATE_TO_JSON) {
+      const text = DATE_TO_JSON.call(value);
+      return text === null || typeof text === 'string' ? text : UNSUPPORTED;
     }
     return UNSUPPORTED;
   }
@@ -270,6 +290,8 @@ function snapshot(value, depth) {
   if (Object.getOwnPropertySymbols(value).length !== 0) return UNSUPPORTED;
 
   const copy = { ...value };
+  // An enumerable `toJSON` that was not a function a moment ago.
+  if (typeof copy.toJSON === 'function') return UNSUPPORTED;
   const keys = Object.keys(copy);
   for (let i = 0; i < keys.length; i += 1) {
     const key = keys[i];
@@ -289,8 +311,10 @@ function snapshot(value, depth) {
       const out = snapshot(item, depth + 1);
       if (out === UNSUPPORTED) return UNSUPPORTED;
       copy[key] = out;
-    } else if (!isInertLeaf(item)) {
-      return UNSUPPORTED;
+    } else if (typeof item === 'bigint' || typeof item === 'function') {
+      const leaf = leafFor(item, key);
+      if (leaf === NOT_A_LEAF) return UNSUPPORTED;
+      copy[key] = leaf;
     }
   }
   return copy;
