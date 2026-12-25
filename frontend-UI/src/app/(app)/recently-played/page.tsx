@@ -30,6 +30,7 @@ import {
 import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
+import { formatDuration } from "@/lib/utils";
 
 interface Track {
   id: number;
@@ -58,13 +59,6 @@ interface Outcome {
 
 const trackText = (track: Track) => `${track.title ?? ""} ${track.user?.username ?? ""}`;
 const trackId = (track: Track) => track.id;
-
-const formatDuration = (ms: number) => {
-  if (!ms) return "0:00";
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-};
 
 export default function RecentlyPlayedPage() {
   const queryClient = useQueryClient();
@@ -187,7 +181,7 @@ export default function RecentlyPlayedPage() {
         key={track.id}
         track={{
           ...track,
-          subtitle: `${track.user?.username || "Unknown"} • ${formatDuration(track.duration)}`,
+          subtitle: `${track.user?.username || "Unknown"} • ${formatDuration(track.duration, "0:00")}`,
         }}
         isSelected={selected.has(track.id)}
         onToggle={(e) => toggle(track, index, e)}

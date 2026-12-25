@@ -27,6 +27,7 @@ import { PlaylistPicker } from "@/components/playlists/PlaylistPicker";
 import { invalidatePlaylistCaches, usePlaylistsQuery } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
 import { COMMON_GENRES } from "@/lib/genres";
+import { formatDuration } from "@/lib/utils";
 
 interface Track {
   id: number;
@@ -58,12 +59,6 @@ interface Outcome {
   title: string;
   description: string;
   announcement?: string;
-}
-
-function formatDuration(ms: number) {
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
 export default function GenreSearchPage() {
