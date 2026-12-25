@@ -162,11 +162,6 @@ export function downloadFile(content: string, filename: string, mime: string): v
   URL.revokeObjectURL(href);
 }
 
-/** @deprecated use downloadFile */
-export function downloadTextFile(content: string, filename: string): void {
-  downloadFile(content, filename, "text/plain;charset=utf-8");
-}
-
 export function getFollowingDisplayName(user: ExportFollowing): string {
   return user.full_name?.trim() || user.username?.trim() || "Unknown";
 }
@@ -292,11 +287,4 @@ export const TRACK_FORMAT_LABELS: Record<TrackExportFormat, string> = {
   "title-artist-url": "Title - Artist + URL (.txt)",
   urls: "URLs only (.txt)",
   csv: "CSV (title, artist, URL, id)",
-};
-
-// Re-export legacy names from export-likes
-export {
-  formatTitleArtistLine as formatLikeLine,
-  likesToTracks as likesToExportLines,
-  buildDatedFilename as buildLikesExportFilename,
 };
