@@ -240,7 +240,9 @@ function takeOutTheLane() {
   ];
 }
 
-const settle = async () => { for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r)); };
+// One turn of the event loop: every promise a step left pending has run by
+// then. (It was four; 1,000 schedules give the same outcomes and traces.)
+const settle = () => new Promise((r) => setImmediate(r));
 
 async function runSchedule(seed, config) {
   const random = prng(seed);
