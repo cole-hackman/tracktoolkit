@@ -195,7 +195,10 @@ All nine decided by Cole on 2026-12-23; the reasons are in
   not the Homebrew libpq (its `pg_dump` hangs against Neon) (2026-09-19).
 
 ### From `feat/trust-and-mobile` (2026-09-22)
-- **No third-party scripts and no analytics. At all.** Not Google Analytics,
+- *Superseded in part by Cole's 2026-12-22 decision: PostHog analytics is
+  allowed (see "Changed by Cole" at the end of this entry, and `CLAUDE.md`,
+  "What the manifests do not say").*
+  **No third-party scripts and no analytics. At all.** Not Google Analytics,
   not Vercel Analytics or Speed Insights, not a tag manager, not a widget CDN,
   not an external font host. The privacy policy says so in plain words, the
   CSP is the enforcement, and `tests/security-headers.test.js` fails if a host
