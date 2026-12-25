@@ -53,19 +53,3 @@ export function CardContent({
     />
   );
 }
-
-export function CardFooter({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-3 border-t border-border/60 px-5 py-3",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-

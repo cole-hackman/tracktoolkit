@@ -32,6 +32,7 @@ import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
 import posthog from "@/lib/analytics";
 import { runField, startRun } from "@/lib/run-id";
+import { formatDuration } from "@/lib/utils";
 
 interface Track {
   id: number;
@@ -121,12 +122,6 @@ function buildOutcome(
     openUrl: !multiple && !isExisting ? result.playlist?.permalink_url : undefined,
   };
 }
-
-const formatDuration = (ms: number) => {
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-};
 
 export default function LikesToPlaylistPage() {
   const queryClient = useQueryClient();

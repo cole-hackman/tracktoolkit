@@ -65,10 +65,6 @@ export function periodLong(period: Period): string {
   return PERIODS.find((p) => p.value === period)?.long ?? period;
 }
 
-export function periodShort(period: Period): string {
-  return PERIODS.find((p) => p.value === period)?.label ?? period;
-}
-
 /** "Last 30 days" with the first letter capitalised for a sentence start. */
 export function periodSentence(period: Period): string {
   const long = periodLong(period);

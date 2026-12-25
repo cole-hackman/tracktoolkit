@@ -25,7 +25,7 @@ import {
 } from "@/components/ui";
 import { PlaylistChooser } from "@/components/playlists/PlaylistChooser";
 import { PlaylistPicker } from "@/components/playlists/PlaylistPicker";
-import { cn } from "@/lib/utils";
+import { cn, formatDuration } from "@/lib/utils";
 import { invalidatePlaylistCaches, useFollowingsQuery, usePlaylistsQuery } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
@@ -187,13 +187,6 @@ function buildOutcome(
     errors,
   };
 }
-
-const formatDuration = (ms?: number | null) => {
-  if (!ms) return "";
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-};
 
 export default function FollowingLibraryPage() {
   const queryClient = useQueryClient();
@@ -806,7 +799,7 @@ export default function FollowingLibraryPage() {
                                         subtitle: (
                                           <span>
                                             {track.user?.username || "Unknown"}
-                                            {formatDuration(track.duration) ? ` / ${formatDuration(track.duration)}` : ""}
+                                            {formatDuration(track.duration, "") ? ` / ${formatDuration(track.duration, "")}` : ""}
                                           </span>
                                         ),
                                       }}
