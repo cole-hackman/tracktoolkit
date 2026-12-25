@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Download, Heart, ListMusic, Trash2, X, CheckSquare, Zap } from "lucide-react";
 import { apiFetch, readApiErrorMessage } from "@/lib/api";
 import { startSoundCloudDownload } from "@/lib/download";
-import { downloadedLabel, downloadedMap } from "@/lib/download-history";
+import { downloadedMap } from "@/lib/download-history";
 import { supportsFolderSave } from "@/lib/download-folder";
 import { DownloadCheckDialog, DownloadQueuePanel, DownloadQueueSheet, useDownloadQueue } from "@/components/downloads/DownloadQueue";
 import { DownloadLinkAction, DownloadStatusLine, downloadTone } from "@/components/downloads/DownloadStatus";

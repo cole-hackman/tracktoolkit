@@ -46,7 +46,6 @@ import { apiFetch, errorMessageFromBody } from "@/lib/api";
 import { startSoundCloudDownload } from "@/lib/download";
 import {
   invalidatePlaylistCaches,
-  playlistDetailQueryOptions,
   usePlaylistDetailQuery,
   usePlaylistsQuery,
   useLikesQuery,
