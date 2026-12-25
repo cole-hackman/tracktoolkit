@@ -11,9 +11,10 @@ import type { PostHog } from "posthog-js/dist/module.no-external";
  * second copy that can load remote scripts; do not.
  *
  * What is exported is a small stand-in, because the library is about half of
- * a page's JavaScript. `init` fetches the real module once the page has
- * loaded; calls made before that wait in `queue` and are replayed in order.
- * Without `init` (no key at build time) nothing is fetched or kept.
+ * a page's JavaScript. `init` fetches the real module in its own chunk, at
+ * once: a visit that ends early still has to be counted. Calls made before
+ * it arrives wait in `queue` and are replayed in order. Without `init` (no
+ * key at build time) nothing is fetched or kept.
  */
 
 type Call = (client: PostHog) => void;
@@ -49,58 +50,89 @@ function readStoredProps(key: string): Record<string, unknown> {
   }
 }
 
-/** Queue uncaught errors until PostHog's own handlers exist. Returns the undo. */
-function captureEarlyErrors(): () => void {
-  let count = 0;
-  const add = (error: unknown) => {
-    if (count++ < MAX_EARLY_ERRORS) run((ph) => ph.captureException(error));
+type EarlyError =
+  | { kind: "error"; event: ErrorEvent }
+  | { kind: "rejection"; event: PromiseRejectionEvent };
+
+/** Keep uncaught errors until PostHog's own handlers exist. `stop` returns them. */
+function collectEarlyErrors(): { stop: () => EarlyError[] } {
+  const seen: EarlyError[] = [];
+  const onError = (event: ErrorEvent) => {
+    if (seen.length < MAX_EARLY_ERRORS) seen.push({ kind: "error", event });
   };
-  const onError = (event: ErrorEvent) => add(event.error ?? event.message);
-  const onRejection = (event: PromiseRejectionEvent) => add(event.reason);
+  const onRejection = (event: PromiseRejectionEvent) => {
+    if (seen.length < MAX_EARLY_ERRORS) seen.push({ kind: "rejection", event });
+  };
   window.addEventListener("error", onError);
   window.addEventListener("unhandledrejection", onRejection);
-  return () => {
-    window.removeEventListener("error", onError);
-    window.removeEventListener("unhandledrejection", onRejection);
+  return {
+    stop() {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+      return seen;
+    },
   };
 }
 
-function whenPageIsIdle(callback: () => void) {
-  const schedule = () => {
-    // Safari has no requestIdleCallback.
-    if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(callback, { timeout: 2000 });
-    } else {
-      setTimeout(callback, 200);
-    }
-  };
-  if (document.readyState === "complete") schedule();
-  else window.addEventListener("load", schedule, { once: true });
+/**
+ * Hand an early error to the handler PostHog installs on `window`, which
+ * files it as unhandled and keeps where it was thrown. `captureException`
+ * would mark it handled; it is the fallback if that handler is not there.
+ */
+function replayEarlyError(ph: PostHog, early: EarlyError) {
+  if (early.kind === "error") {
+    const { message, filename, lineno, colno, error } = early.event;
+    if (typeof window.onerror === "function") window.onerror(message, filename, lineno, colno, error);
+    else ph.captureException(error ?? message);
+  } else if (typeof window.onunhandledrejection === "function") {
+    window.onunhandledrejection.call(window, early.event);
+  } else {
+    ph.captureException(early.event.reason);
+  }
 }
 
 const init: (...args: Parameters<PostHog["init"]>) => void = (...args) => {
   if (client || queue) return;
   queue = [];
   earlyProps = readStoredProps(args[0]);
-  const stopEarlyErrors = captureEarlyErrors();
+  const earlyErrors = collectEarlyErrors();
 
-  whenPageIsIdle(async () => {
-    try {
-      const [{ default: posthog }] = await Promise.all([
-        import("posthog-js/dist/module.no-external"),
-        import("posthog-js/dist/exception-autocapture"),
-      ]);
-      stopEarlyErrors();
+  Promise.all([
+    import("posthog-js/dist/module.no-external"),
+    import("posthog-js/dist/exception-autocapture"),
+  ])
+    .then(([{ default: posthog }]) => {
+      const errors = earlyErrors.stop();
       posthog.init(...args);
-      client = posthog;
-      queue?.forEach((call) => call(posthog));
-    } catch (error) {
+      // `init` sends the first page view from a 1 ms timer. Replaying from a
+      // later one keeps the order there was when the library was loaded up
+      // front: the page view, then whatever identify or reset was waiting.
+      setTimeout(() => {
+        client = posthog;
+        const calls = queue ?? [];
+        queue = null;
+        for (const early of errors) {
+          try {
+            replayEarlyError(posthog, early);
+          } catch {
+            // One error that cannot be reported must not drop the rest.
+          }
+        }
+        for (const call of calls) {
+          try {
+            call(posthog);
+          } catch (error) {
+            console.warn("Analytics call failed:", error);
+          }
+        }
+      }, 1);
+    })
+    .catch((error) => {
       // Offline, or a deploy replaced the chunk: this page view goes uncounted.
-      stopEarlyErrors();
+      earlyErrors.stop();
+      queue = null;
       console.warn("Analytics did not load:", error);
-    }
-    queue = null;
-  });
+    });
 };
 
 const logAt =
@@ -121,7 +153,8 @@ const posthog = {
   init,
   logger,
   capture(...[event, properties, options]: Parameters<PostHog["capture"]>) {
-    // A replayed event keeps the time it happened, not the time it was sent.
+    // A replayed capture keeps the time it happened, not the time it was sent.
+    // (Exceptions and log lines have no such option and take the replay time.)
     const sent = client ? options : { timestamp: new Date(), ...options };
     run((ph) => ph.capture(event, properties, sent));
   },
