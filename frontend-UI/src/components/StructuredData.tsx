@@ -12,18 +12,24 @@ interface StructuredDataProps {
   faqs?: FAQ[];
 }
 
+/** One node wherever it appears, so other structured data can point at it. */
+const ORGANIZATION = {
+  "@type": "Organization",
+  "@id": `${SITE_ORIGIN}/#organization`,
+  name: "Track Toolkit",
+  // Keeps the rebrand legible to search engines: the site has years of
+  // links and queries pointing at the old names.
+  alternateName: ["SoundCloud Toolkit", "SC Toolkit"],
+  url: "https://tracktoolkit.com",
+  logo: "https://tracktoolkit.com/brand/icon-512.png",
+  description:
+    "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists.",
+};
+
 export function StructuredData({ faqs = [] }: StructuredDataProps) {
   const organizationSchema = {
     "@context": "https://schema.org",
-    "@type": "Organization",
-    name: "Track Toolkit",
-    // Keeps the rebrand legible to search engines: the site has years of
-    // links and queries pointing at the old names.
-    alternateName: ["SoundCloud Toolkit", "SC Toolkit"],
-    url: "https://tracktoolkit.com",
-    logo: "https://tracktoolkit.com/brand/icon-512.png",
-    description:
-      "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists.",
+    ...ORGANIZATION,
   };
 
   const softwareApplicationSchema = {
@@ -123,6 +129,45 @@ export function BreadcrumbStructuredData({ items }: { items: BreadcrumbItem[] })
       name: item.name,
       item: `${SITE_ORIGIN}${item.path}`,
     })),
+  };
+  return (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+    />
+  );
+}
+
+/**
+ * Article for a guide. The publisher is the Organization itself, carried in
+ * full because a guide page has no other copy of it to resolve the `@id` to.
+ */
+export function ArticleStructuredData({
+  path,
+  headline,
+  description,
+  datePublished,
+  dateModified,
+}: {
+  /** Canonical path, with its trailing slash. */
+  path: string;
+  headline: string;
+  description: string;
+  /** YYYY-MM-DD. */
+  datePublished: string;
+  /** YYYY-MM-DD. */
+  dateModified: string;
+}) {
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline,
+    description,
+    datePublished,
+    dateModified,
+    mainEntityOfPage: `${SITE_ORIGIN}${path}`,
+    author: ORGANIZATION,
+    publisher: { "@id": ORGANIZATION["@id"] },
   };
   return (
     <script

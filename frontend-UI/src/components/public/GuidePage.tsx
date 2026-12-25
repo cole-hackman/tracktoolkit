@@ -4,8 +4,10 @@ import { Panel } from "@/components/ui/Panel";
 import { Breadcrumbs } from "@/components/public/Breadcrumbs";
 import { ConnectButton } from "@/components/public/ConnectButton";
 import { PublicShell } from "@/components/public/PublicShell";
+import { ArticleStructuredData } from "@/components/StructuredData";
 import { guidePath, type Guide } from "@/lib/guides";
 import { NAV_LINKS } from "@/lib/nav";
+import { PUBLIC_PAGES } from "@/lib/public-pages";
 import { toolPageForHref } from "@/lib/tool-pages";
 
 /** Body copy: paragraphs, `h2` sections and lists, spaced for reading. */
@@ -28,9 +30,19 @@ export function GuidePage({ guide, children }: { guide: Guide; children: React.R
   const tool = NAV_LINKS.find((link) => link.href === guide.tool);
   if (!tool) throw new Error(`No NAV link for ${guide.tool}`);
   const toolPage = toolPageForHref(guide.tool);
+  // The sitemap's date, so the two cannot disagree.
+  const page = PUBLIC_PAGES.find((candidate) => candidate.path === guidePath(guide));
+  if (!page) throw new Error(`No public page for ${guide.slug}`);
 
   return (
     <PublicShell>
+      <ArticleStructuredData
+        path={page.path}
+        headline={guide.heading}
+        description={guide.description}
+        datePublished={guide.published}
+        dateModified={page.lastmod}
+      />
       <Breadcrumbs
         items={[
           { name: "Home", path: "/" },
