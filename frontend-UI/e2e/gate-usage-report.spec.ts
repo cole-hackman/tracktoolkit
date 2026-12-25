@@ -69,7 +69,11 @@ test("a tab opened after the run finished reports what the stored progress holds
   }, JSON.stringify(progress([{ id: 21, site: "hypeddit", title: "Late", artist: "A", status: "done" }])));
   await page.goto("/playlist-health-check/");
   await expect.poll(() => posts.length).toBe(1);
-  // And a reload does not send it again: the sent set is kept in storage.
+  // And a reload does not send it again: the sent set is kept in storage. It is
+  // written once the response is back, so wait for that before reloading.
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("track-toolkit-gate-reported")))
+    .toContain("run-e2e-1:21:done");
   await page.reload();
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
