@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import helmet from 'helmet';
 import logger from '../lib/logger.js';
 import { safeError } from '../lib/safe-error.js';
@@ -103,16 +104,19 @@ export const securityHeaders = (req, res, next) => {
 /**
  * Middleware that strips secret-shaped fields from every JSON response.
  *
- * `res.json` goes through `sanitizeResponseBody`, which returns the body
- * itself when there is nothing to remove. The result is serialised once, by
- * Express.
+ * `res.json` is handed a copy of the body made by `sanitizeResponseBody`,
+ * and Express serialises that copy, once.
  */
 export const preventKeyLeakage = (req, res, next) => {
   const originalJson = res.json.bind(res);
 
   res.json = function(data) {
     if (data && typeof data === 'object') {
-      return originalJson(sanitizeResponseBody(data));
+      // A `json replacer` would be shown the keys the fast path sets to
+      // `undefined`. This app sets none; if one is ever added, its
+      // responses take the round trip.
+      const replacer = res.app && res.app.get('json replacer');
+      return originalJson(replacer ? sanitizeByRoundTrip(data) : sanitizeResponseBody(data));
     }
     return originalJson(data);
   };
@@ -173,82 +177,106 @@ const KEY_SECRET = 1;
 const KEY_UNSUPPORTED = 2;
 
 // What a key name means, remembered per name: responses repeat a few hundred
-// names thousands of times. Capped because some bodies are keyed by id.
+// names thousands of times. Only short names without digits are remembered,
+// so a body keyed by id cannot fill the table, and the table is capped.
 const KEY_KIND_CACHE_MAX = 5000;
+const CACHEABLE_KEY_RE = /^[^0-9]{1,40}$/;
 const keyKinds = new Map();
 
 function keyKind(key) {
   let kind = keyKinds.get(key);
   if (kind === undefined) {
-    if (key === '__proto__') kind = KEY_UNSUPPORTED; // assigning it to a copy would set a prototype
+    if (key === '__proto__') kind = KEY_UNSUPPORTED;
     else kind = SECRET_FIELD_RE.test(key.toLowerCase()) ? KEY_SECRET : KEY_PLAIN;
-    if (keyKinds.size < KEY_KIND_CACHE_MAX) keyKinds.set(key, kind);
+    if (keyKinds.size < KEY_KIND_CACHE_MAX && CACHEABLE_KEY_RE.test(key)) keyKinds.set(key, kind);
   }
   return kind;
 }
 
-/** Returned by `strip` for a value only the round trip is trusted with. */
+/** Returned by `snapshot` for a value only the round trip is trusted with. */
 const UNSUPPORTED = Symbol('unsupported');
 
 // Response bodies are a few levels deep. Past this the body is a cycle or
 // something unusual, and the round trip decides (it throws on a cycle).
 const MAX_DEPTH = 64;
 
-/** JSON.stringify also calls `toJSON` on a function that has one. */
-function hasJsonHook(item) {
-  return typeof item === 'function' && typeof item.toJSON === 'function';
+// As they were when this module loaded: a Date that answers with anything
+// else could serialise to an object.
+const DATE_TO_JSON = Date.prototype.toJSON;
+const DATE_TO_ISO_STRING = Date.prototype.toISOString;
+
+/**
+ * True for a value that is not an object and that JSON.stringify writes
+ * without calling anything of ours: not a BigInt (it has a `toJSON` hook,
+ * set in server/index.js) and not a function carrying a `toJSON`.
+ */
+function isInertLeaf(item) {
+  const type = typeof item;
+  if (type === 'bigint') return false;
+  if (type === 'function') return typeof item.toJSON !== 'function';
+  return true;
 }
 
 /**
- * `value` as JSON.stringify should see it: every secret-shaped key set to
- * `undefined` (which JSON.stringify leaves out, as it does a missing key),
- * sharing every part that has none: the same reference when nothing below it
- * changed, otherwise a shallow copy. The input is never modified (handlers
- * send cached objects).
+ * A copy of `value` holding only what may be sent: every secret-shaped key
+ * set to `undefined`, which JSON.stringify leaves out exactly as it does a
+ * missing key.
  *
- * Only what JSON.stringify would write unchanged is handled here: plain
- * objects, plain arrays, primitives and Dates. Anything with its own
- * `toJSON`, any class instance, Map, Buffer and the like returns UNSUPPORTED.
+ * Every object and array in the result is new, built from one read of each
+ * property. So what was checked is what Express serialises, and nothing the
+ * handler passed in is written to (handlers send cached objects).
+ *
+ * Only plain data is handled: plain objects, plain arrays, Dates, and
+ * primitives other than BigInt. Anything with a `toJSON`, any class
+ * instance, Map, Buffer, boxed primitive and the like returns UNSUPPORTED.
  */
-function strip(value, depth) {
+function snapshot(value, depth) {
   if (depth > MAX_DEPTH) return UNSUPPORTED;
+
   if (Array.isArray(value)) {
     if (Object.getPrototypeOf(value) !== Array.prototype || typeof value.toJSON === 'function') {
       return UNSUPPORTED;
     }
-    let copy = null;
-    for (let i = 0; i < value.length; i += 1) {
+    const length = value.length;
+    const copy = new Array(length);
+    for (let i = 0; i < length; i += 1) {
       const item = value[i];
-      if (item === null || typeof item !== 'object') {
-        if (hasJsonHook(item)) return UNSUPPORTED;
-        continue;
-      }
-      const out = strip(item, depth + 1);
-      if (out === UNSUPPORTED) return UNSUPPORTED;
-      if (out !== item) {
-        if (copy === null) copy = value.slice();
+      if (item !== null && typeof item === 'object') {
+        const out = snapshot(item, depth + 1);
+        if (out === UNSUPPORTED) return UNSUPPORTED;
         copy[i] = out;
+      } else {
+        if (!isInertLeaf(item)) return UNSUPPORTED;
+        copy[i] = item;
       }
     }
-    return copy === null ? value : copy;
+    return copy;
   }
 
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) {
     // A Date serialises to a string: nothing inside it to look at.
-    if (value instanceof Date && value.toJSON === Date.prototype.toJSON) return value;
+    if (proto === Date.prototype && value.toJSON === DATE_TO_JSON && value.toISOString === DATE_TO_ISO_STRING) {
+      return value;
+    }
     return UNSUPPORTED;
   }
   if (typeof value.toJSON === 'function') return UNSUPPORTED;
+  // A boxed primitive serialises as its primitive whatever its prototype.
+  if (types.isBoxedPrimitive(value)) return UNSUPPORTED;
+  // JSON.rawJSON() text is written as it is; the round trip re-parses it.
+  if (proto === null && typeof JSON.isRawJSON === 'function' && JSON.isRawJSON(value)) return UNSUPPORTED;
+  // The spread below would read symbol-keyed getters, which JSON never does.
+  if (Object.getOwnPropertySymbols(value).length !== 0) return UNSUPPORTED;
 
-  const keys = Object.keys(value);
-  let copy = null;
+  const copy = { ...value };
+  const keys = Object.keys(copy);
   for (let i = 0; i < keys.length; i += 1) {
     const key = keys[i];
     const kind = keyKind(key);
     if (kind === KEY_UNSUPPORTED) return UNSUPPORTED;
 
-    const item = value[key];
+    const item = copy[key];
     if (kind === KEY_SECRET) {
       // The round trip serialises a value before it drops it, and throws
       // if it cannot. Only a value that is certain to serialise is dropped
@@ -256,26 +284,16 @@ function strip(value, depth) {
       if (item !== null && (typeof item === 'object' || typeof item === 'function' || typeof item === 'bigint')) {
         return UNSUPPORTED;
       }
-      // Left out by JSON.stringify exactly as a missing key is, and the copy
-      // keeps the shape of its source, which is what makes it cheap.
-      if (copy === null) copy = { ...value };
       copy[key] = undefined;
-      continue;
-    }
-
-    let out = item;
-    if (item !== null && typeof item === 'object') {
-      out = strip(item, depth + 1);
+    } else if (item !== null && typeof item === 'object') {
+      const out = snapshot(item, depth + 1);
       if (out === UNSUPPORTED) return UNSUPPORTED;
-    } else if (hasJsonHook(item)) {
+      copy[key] = out;
+    } else if (!isInertLeaf(item)) {
       return UNSUPPORTED;
     }
-    if (out !== item) {
-      if (copy === null) copy = { ...value };
-      copy[key] = out;
-    }
   }
-  return copy === null ? value : copy;
+  return copy;
 }
 
 /**
@@ -283,14 +301,14 @@ function strip(value, depth) {
  * would produce, without the round trip when the body is plain data.
  */
 export function sanitizeResponseBody(data) {
-  let stripped;
+  let copy;
   try {
-    stripped = strip(data, 0);
+    copy = snapshot(data, 0);
   } catch {
-    // A getter that throws, say: let the round trip meet it as before.
-    stripped = UNSUPPORTED;
+    // A getter or Proxy trap that throws: let the round trip meet it.
+    copy = UNSUPPORTED;
   }
-  return stripped === UNSUPPORTED ? sanitizeByRoundTrip(data) : stripped;
+  return copy === UNSUPPORTED ? sanitizeByRoundTrip(data) : copy;
 }
 
 /**

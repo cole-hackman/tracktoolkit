@@ -128,6 +128,19 @@ function makeOdd(rand, depth) {
     () => [Object.assign(() => {}, { toJSON: () => ({ api_key: 'k' }) })],
     () => ({ token: Object.assign(() => {}, { toJSON: () => { throw new TypeError('no'); } }) }),
     () => ({ tokens: [{ encrypted: inner }], id: 1 }),
+    () => ({ at: Object.assign(new Date(0), { toJSON: () => ({ token: 't', id: 1 }) }) }),
+    () => ({ at: Object.assign(new Date(0), { toISOString: () => ({ api_key: 'k', id: 1 }) }) }),
+    () => { class Stamp extends Date { toISOString() { return { secret: 's', id: 1 }; } } return [new Stamp(0)]; },
+    () => ({ list: Object.assign([{ id: 1 }], { toJSON: () => ({ token: 't', kept: inner }) }) }),
+    () => { const list = [{ token: 1, kept: inner }]; list.constructor = { [Symbol.species]: function Other() { return {}; } }; return { list }; },
+    () => ({ n: typeof JSON.rawJSON === 'function' ? JSON.rawJSON('12345678901234567890') : 1, password: 'p' }),
+    () => Object.defineProperty({ id: 1 }, 'broken', { get: () => { throw new TypeError('getter'); }, enumerable: true }),
+    () => new Proxy({ id: 1, access_token: 'a', nested: inner }, {}),
+    () => Object.freeze({ id: 1, refresh_token: 'r', nested: Object.freeze({ secret: 's', ok: 1 }) }),
+    () => Object.assign(Object.setPrototypeOf(Object(true), null), { password: 'p' }),
+    () => ({ flag: Object.assign(Object.setPrototypeOf(new String('x'), Object.prototype), { token: 't' }) }),
+    () => ({ id: 1, password: 'p', [Symbol('s')]: { token: 't' } }),
+    () => [10n, { count: 10n }],
   ];
   return odd[Math.floor(rand() * odd.length)]();
 }
@@ -141,12 +154,13 @@ describe('sanitizeResponseBody against the round trip', () => {
     }
   });
 
-  test('and with BigInt serialised as a string, as server/index.js sets it', () => {
+  test('and with BigInt serialised as a number, as server/index.js sets it', () => {
     const had = Object.getOwnPropertyDescriptor(BigInt.prototype, 'toJSON');
     // eslint-disable-next-line no-extend-native
-    BigInt.prototype.toJSON = function toJSON() { return this.toString(); };
+    BigInt.prototype.toJSON = function toJSON() { return Number(this); };
     try {
-      expect(wire(sanitizeResponseBody, { count: 10n, token: 11n })).toBe('{"count":"10"}');
+      expect(wire(sanitizeResponseBody, { count: 10n, token: 11n })).toBe('{"count":10}');
+      expect(wire(sanitizeResponseBody, { rows: [{ targetId: 10n, title: 't' }] })).toBe('{"rows":[{"targetId":10,"title":"t"}]}');
       const rand = prng(1225);
       for (let i = 0; i < 500; i += 1) {
         const body = rand() < 0.5 ? makeObject(rand, 5) : makeArray(rand, 5);
@@ -175,13 +189,28 @@ describe('sanitizeResponseBody against the round trip', () => {
     expect(sent.collection[0].secret_uri).toBeUndefined();
     expect(JSON.stringify(sent)).not.toContain('secret');
     expect(sent.collection[0].key).toBe('kept');
-    // The parts with nothing to remove are shared, not copied.
-    expect(sent.collection[0].user).toBe(body.collection[0].user);
   });
 
-  test('returns the body itself when nothing is removed', () => {
-    const body = { rows: [{ id: 1, key: 'k', at: new Date(0) }], keyword: 'house', next: null };
-    expect(sanitizeResponseBody(body)).toBe(body);
+  test('hands Express its own copy, never the handler\'s objects', () => {
+    const body = { rows: [{ id: 1, key: 'k', at: new Date(0), user: { id: 2 } }], keyword: 'house', next: null };
+    const sent = sanitizeResponseBody(body);
+    expect(sent).toEqual(body);
+    expect(sent).not.toBe(body);
+    expect(sent.rows).not.toBe(body.rows);
+    expect(sent.rows[0]).not.toBe(body.rows[0]);
+    expect(sent.rows[0].user).not.toBe(body.rows[0].user);
+  });
+
+  test('serialises a value that changes between reads as the one it checked', () => {
+    let reads = 0;
+    const body = { get row() { reads += 1; return reads === 1 ? { id: 1 } : { token: 'second read' }; } };
+    expect(JSON.stringify(sanitizeResponseBody(body))).toBe('{"row":{"id":1}}');
+    expect(reads).toBe(1);
+
+    const rows = [{ id: 1, password: 'p' }];
+    rows.slice = () => rows;
+    expect(JSON.stringify(sanitizeResponseBody({ rows }))).toBe('{"rows":[{"id":1}]}');
+    expect(rows[0].password).toBe('p');
   });
 
   test('removes a secret from a value that defines toJSON', () => {
@@ -206,6 +235,35 @@ describe('sanitizeResponseBody against the round trip', () => {
     }
   });
 
+  test('removes a secret below the depth the fast path walks', () => {
+    for (const depth of [60, 63, 64, 65, 66, 80, 300]) {
+      const body = {};
+      let at = body;
+      for (let i = 0; i < depth; i += 1) {
+        at.next = i % 2 ? [{}] : {};
+        at = i % 2 ? at.next[0] : at.next;
+      }
+      at.access_token = 'deep';
+      at.kept = depth;
+      expectSameAsRoundTrip(body);
+      expect(wire(sanitizeResponseBody, body)).not.toContain('deep');
+      expect(wire(sanitizeResponseBody, body)).toContain(`"kept":${depth}`);
+    }
+  });
+
+  test('a function json replacer sends the body the long way', () => {
+    const body = { id: 1, token: 't', nested: { api_key: 'k', ok: true } };
+    let sent;
+    const res = {
+      app: { get: (name) => (name === 'json replacer' ? (key, value) => value : undefined) },
+      json: (payload) => { sent = payload; return res; },
+    };
+    preventKeyLeakage({}, res, () => {});
+    res.json(body);
+    expect(Object.keys(sent)).toEqual(['id', 'nested']);
+    expect(Object.keys(sent.nested)).toEqual(['ok']);
+  });
+
   test('the middleware sends what the round trip would', () => {
     const body = { user: { id: 'u1', access_token: 'h', profile: { apiKey: 'b', name: 'n' } }, list: [{ secret: 1 }, { ok: 2 }] };
     let sent;
@@ -215,5 +273,17 @@ describe('sanitizeResponseBody against the round trip', () => {
     expect(JSON.stringify(sent)).toBe(JSON.stringify(sanitizeByRoundTrip(body)));
     expect(sent).toEqual({ user: { id: 'u1', profile: { name: 'n' } }, list: [{}, { ok: 2 }] });
     expect(body.user.access_token).toBe('h');
+  });
+
+  // Last: it fills the per-name cache for the rest of this file.
+  test('still removes secrets it has never seen once the name cache is full', () => {
+    const wide = {};
+    for (let i = 0; i < 6000; i += 1) wide[`id_${i}`] = i;
+    expectSameAsRoundTrip(wide);
+    for (let i = 0; i < 50; i += 1) {
+      const body = { [`fresh_token_${i}`]: 'leak', [`freshApiKey${i}`]: 'leak', [`plain_${i}`]: [{ [`deep_secret_${i}`]: 'leak', ok: i }] };
+      expectSameAsRoundTrip(body);
+      expect(wire(sanitizeResponseBody, body)).toBe(`{"plain_${i}":[{"ok":${i}}]}`);
+    }
   });
 });
