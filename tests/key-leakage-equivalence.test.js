@@ -5,6 +5,8 @@
  * same bytes: a secret-shaped field that the round trip removes and the fast
  * path keeps would be a leak, so every difference fails here.
  */
+import { jest } from '@jest/globals';
+
 const { sanitizeResponseBody, sanitizeByRoundTrip, preventKeyLeakage } = await import('../server/middleware/security.js');
 
 /** What a client would receive, or which error `res.json` would throw. */
@@ -222,12 +224,40 @@ describe('sanitizeResponseBody against the round trip', () => {
     expect(JSON.stringify(sanitizeResponseBody(hooked))).toBe('{}');
     const fn = Object.defineProperty(() => {}, 'toJSON', { get: flipping(undefined, leak) });
     expect(JSON.stringify(sanitizeResponseBody({ f: fn, ok: 1 }))).toBe('{"ok":1}');
+    const inList = Object.defineProperty(() => {}, 'toJSON', { get: flipping(undefined, leak) });
+    expect(JSON.stringify(sanitizeResponseBody([inList, 1]))).toBe('[null,1]');
     const date = Object.defineProperty(new Date(0), 'toISOString', { get: flipping(Date.prototype.toISOString, leak) });
     expect(JSON.stringify(sanitizeResponseBody({ d: date }))).toBe('{"d":"1970-01-01T00:00:00.000Z"}');
   });
 
+  test('plain bodies, BigInt and Date rows included, never take the round trip', () => {
+    const had = Object.getOwnPropertyDescriptor(BigInt.prototype, 'toJSON');
+    // eslint-disable-next-line no-extend-native
+    BigInt.prototype.toJSON = function toJSON() { return Number(this); };
+    const parse = jest.spyOn(JSON, 'parse');
+    try {
+      const body = {
+        rows: [{ id: 'r1', targetId: 10n, createdAt: new Date(0), secret_uri: null, user: { id: 2, tags: ['a', 10n] } }],
+        total: 1,
+        next: null,
+      };
+      expect(JSON.stringify(sanitizeResponseBody(body))).toBe(
+        '{"rows":[{"id":"r1","targetId":10,"createdAt":"1970-01-01T00:00:00.000Z","user":{"id":2,"tags":["a",10]}}],"total":1,"next":null}',
+      );
+      expect(parse).not.toHaveBeenCalled();
+      // A hook that answers with an object is not a plain value: the long way.
+      BigInt.prototype.toJSON = function toJSON() { return { token: 't', n: Number(this) }; };
+      expectSameAsRoundTrip({ count: 10n, list: [11n] });
+      expect(JSON.stringify(sanitizeResponseBody({ count: 10n, list: [11n] }))).toBe('{"count":{"n":10},"list":[{"n":11}]}');
+    } finally {
+      parse.mockRestore();
+      if (had) Object.defineProperty(BigInt.prototype, 'toJSON', had);
+      else delete BigInt.prototype.toJSON;
+    }
+  });
+
   test('reads an array length the way JSON.stringify does', () => {
-    for (const length of ['0', '2', 'token', undefined, null, -1, 1.5, NaN, true]) {
+    for (const length of ['0', '2', 'token', undefined, null, -1, 1.5, NaN, true, 1n, 2 ** 32, Infinity]) {
       const odd = new Proxy([{ token: 't', id: 1 }, { id: 2 }, { id: 3 }], {
         get: (target, name, receiver) => (name === 'length' ? length : Reflect.get(target, name, receiver)),
       });

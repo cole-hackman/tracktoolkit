@@ -199,6 +199,8 @@ const UNSUPPORTED = Symbol('unsupported');
 // Response bodies are a few levels deep. Past this the body is a cycle or
 // something unusual, and the round trip decides (it throws on a cycle).
 const MAX_DEPTH = 64;
+// Far above any list a route returns (the largest are a few thousand rows).
+const MAX_ARRAY_LENGTH = 10_000_000;
 
 // As it was when this module loaded.
 const DATE_TO_JSON = Date.prototype.toJSON;
@@ -253,8 +255,10 @@ function snapshot(value, depth) {
     if (Object.getPrototypeOf(value) !== Array.prototype || typeof value.toJSON === 'function') {
       return UNSUPPORTED;
     }
-    // As JSON.stringify reads a length (only a Proxy can make it odd).
-    let length = Number(value.length);
+    // Only a Proxy can make a length odd. One that is not a number throws
+    // here and in JSON.stringify alike; an absurd one goes the long way.
+    let length = +value.length;
+    if (length > MAX_ARRAY_LENGTH) return UNSUPPORTED;
     length = length > 0 ? Math.floor(length) : 0;
     const copy = [];
     for (let i = 0; i < length; i += 1) {
