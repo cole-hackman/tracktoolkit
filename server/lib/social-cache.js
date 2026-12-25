@@ -58,7 +58,7 @@ const inFlightLoads = new Map();
  * that worse than the old in-memory cache, because the row looks
  * authoritative. Closing it across instances needs the mark persisted (a
  * revision column on library_cache_states); until then that pin is the
- * gate. See CLAUDE.md, Known Limitations #6.
+ * gate. See CLAUDE.md, Deploying ("One worker, pinned").
  *
  * Two different values, because the two comparisons want different things:
  *

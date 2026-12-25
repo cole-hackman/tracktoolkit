@@ -14,7 +14,7 @@
  * `ProgressiveState.isComplete` and the copy helpers at the bottom.
  */
 import { useCallback, useEffect, useMemo } from "react";
-import { useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { apiFetchJson } from "@/lib/api";
 
 /** SoundCloud's maximum page size. Also the snapshot page size server-side,
@@ -240,12 +240,4 @@ export function selectAllLabel(
   return state.isComplete
     ? `Select all ${count.toLocaleString()}`
     : `Select all ${count.toLocaleString()} loaded`;
-}
-
-/** Drop every progressive cache for a resource after a mutation. */
-export async function invalidateProgressive(
-  queryClient: QueryClient,
-  resource: keyof typeof progressiveKeys,
-) {
-  await queryClient.invalidateQueries({ queryKey: progressiveKeys[resource]() });
 }

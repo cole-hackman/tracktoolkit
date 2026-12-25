@@ -1,18 +1,8 @@
-import { matchesGenreFocus, normalizeGenreToken } from '../server/lib/genres.js';
+import { findGenreFocusMatch } from '../server/lib/genres.js';
 
-const m = (token, slug) => matchesGenreFocus(new Set([token]), slug);
+const m = (token, slug) => findGenreFocusMatch(new Set([token]), slug) !== null;
 
-describe('normalizeGenreToken', () => {
-  test('lowercases, maps & to and, collapses punctuation, trims dashes', () => {
-    expect(normalizeGenreToken('Drum & Bass')).toBe('drum-and-bass');
-    expect(normalizeGenreToken('  --R&B / Soul-- ')).toBe('r-and-b-soul');
-  });
-  test('strips diacritics', () => {
-    expect(normalizeGenreToken('electrónica')).toBe('electronica');
-  });
-});
-
-describe('matchesGenreFocus', () => {
+describe('findGenreFocusMatch', () => {
   test.each([
     ['housewife', 'house'],
     ['tech-house', 'techno'],
@@ -103,7 +93,7 @@ describe('matchesGenreFocus', () => {
 
   test('an unknown focus slug, an empty set and a missing set match nothing', () => {
     expect(m('house', 'not-a-genre')).toBe(false);
-    expect(matchesGenreFocus(new Set(), 'house')).toBe(false);
-    expect(matchesGenreFocus(null, 'house')).toBe(false);
+    expect(findGenreFocusMatch(new Set(), 'house')).toBeNull();
+    expect(findGenreFocusMatch(null, 'house')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-export { Card, CardHeader, CardContent, CardFooter } from "./Card";
+export { Card, CardHeader, CardContent } from "./Card";
 export { Button } from "./Button";
 export { IconButton } from "./IconButton";
 export { Input } from "./Input";

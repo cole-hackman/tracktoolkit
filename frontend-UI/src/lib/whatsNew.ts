@@ -37,11 +37,3 @@ export function markWhatsNewShownThisSession() {
     // ignore
   }
 }
-
-export function whatsNewShownThisSession(): boolean {
-  try {
-    return sessionStorage.getItem(SESSION_KEY) === "1";
-  } catch {
-    return false;
-  }
-}

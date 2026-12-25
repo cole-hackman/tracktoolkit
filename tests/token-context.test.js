@@ -4,7 +4,6 @@ const {
   runWithTokenContext,
   getTokenContext,
   countScCall,
-  getScCallCount,
   createScMetrics,
 } = await import('../server/lib/token-context.js');
 
@@ -12,10 +11,10 @@ describe('SoundCloud round-trip counting', () => {
   test('counts calls made inside the request context', async () => {
     await new Promise((done) => {
       runWithTokenContext({ userId: 'u1' }, async () => {
-        expect(getScCallCount()).toBe(0);
+        expect(getTokenContext().metrics.scCalls).toBe(0);
         countScCall();
         countScCall();
-        expect(getScCallCount()).toBe(2);
+        expect(getTokenContext().metrics.scCalls).toBe(2);
         done();
       });
     });
@@ -28,7 +27,7 @@ describe('SoundCloud round-trip counting', () => {
         await Promise.resolve();
         await new Promise((r) => setTimeout(r, 1));
         countScCall();
-        expect(getScCallCount()).toBe(2);
+        expect(getTokenContext().metrics.scCalls).toBe(2);
         done();
       });
     });
@@ -48,7 +47,7 @@ describe('SoundCloud round-trip counting', () => {
       });
     });
     expect(metrics.scCalls).toBe(3);
-    expect(getScCallCount()).toBe(0); // no ambient context out here
+    expect(getTokenContext()).toBeNull(); // no ambient context out here
   });
 
   test('two concurrent requests do not share a counter', async () => {
@@ -72,7 +71,6 @@ describe('SoundCloud round-trip counting', () => {
 
   test('counting outside any request context is a no-op, not a crash', () => {
     expect(() => countScCall()).not.toThrow();
-    expect(getScCallCount()).toBe(0);
     expect(getTokenContext()).toBeNull();
   });
 });
