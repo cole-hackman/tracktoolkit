@@ -65,9 +65,7 @@ export const queryKeys = {
       : (["playlist-detail", playlistId] as const),
   likes: () => ["likes"] as const,
   likedPlaylists: () => ["liked-playlists"] as const,
-  likesPaged: (cursor: string | null, limit = 50) => ["likes-paged", { cursor, limit }] as const,
   followings: () => ["followings"] as const,
-  followers: () => ["followers"] as const,
   reposts: () => ["reposts"] as const,
   recentlyPlayed: () => ["recently-played"] as const,
   activities: (limit = 200) => ["activities", limit] as const,
@@ -85,7 +83,6 @@ const timings = {
   playlistDetail: { staleTime: 2 * 60 * 1000, gcTime: 10 * 60 * 1000 },
   likes: { staleTime: 60 * 1000, gcTime: 10 * 60 * 1000 },
   followings: { staleTime: 5 * 60 * 1000, gcTime: 15 * 60 * 1000 },
-  followers: { staleTime: 5 * 60 * 1000, gcTime: 15 * 60 * 1000 },
   reposts: { staleTime: 60 * 1000, gcTime: 10 * 60 * 1000 },
   recentlyPlayed: { staleTime: 60 * 1000, gcTime: 10 * 60 * 1000 },
   activities: { staleTime: 60 * 1000, gcTime: 10 * 60 * 1000 },
@@ -151,31 +148,11 @@ export function likesQueryOptions() {
   };
 }
 
-export function likesPagedQueryOptions(cursor: string | null, limit = 50) {
-  const search = cursor
-    ? `/api/likes/paged?next=${encodeURIComponent(cursor)}`
-    : `/api/likes/paged?limit=${limit}`;
-
-  return {
-    queryKey: queryKeys.likesPaged(cursor, limit),
-    queryFn: () => apiFetchJson<CollectionResponse<Record<string, unknown>>>(search),
-    ...timings.likes,
-  };
-}
-
 export function followingsQueryOptions() {
   return {
     queryKey: queryKeys.followings(),
     queryFn: () => apiFetchJson<CollectionResponse<Record<string, unknown>>>("/api/followings"),
     ...timings.followings,
-  };
-}
-
-export function followersQueryOptions() {
-  return {
-    queryKey: queryKeys.followers(),
-    queryFn: () => apiFetchJson<CollectionResponse<Record<string, unknown>>>("/api/followers"),
-    ...timings.followers,
   };
 }
 
@@ -288,10 +265,6 @@ export function useMeQuery(options?: QueryOverrides<Record<string, unknown>>) {
   return useQuery({ ...meQueryOptions(), ...options });
 }
 
-export function useDashboardSummaryQuery(options?: QueryOverrides<DashboardSummary>) {
-  return useQuery({ ...dashboardSummaryQueryOptions(), ...options });
-}
-
 export function usePlaylistsQuery(options?: QueryOverrides<CollectionResponse<PlaylistSummary>>) {
   return useQuery({ ...playlistsQueryOptions(), ...options });
 }
@@ -314,14 +287,6 @@ export function useLikesQuery(options?: QueryOverrides<CollectionResponse<Record
 
 export function useFollowingsQuery(options?: QueryOverrides<CollectionResponse<Record<string, unknown>>>) {
   return useQuery({ ...followingsQueryOptions(), ...options });
-}
-
-export function useFollowersQuery(options?: QueryOverrides<CollectionResponse<Record<string, unknown>>>) {
-  return useQuery({ ...followersQueryOptions(), ...options });
-}
-
-export function useRepostsQuery(options?: QueryOverrides<CollectionResponse<Record<string, unknown>>>) {
-  return useQuery({ ...repostsQueryOptions(), ...options });
 }
 
 export function useActivitiesQuery(
@@ -404,21 +369,6 @@ export function removeTracksFromLikesCache(queryClient: QueryClient, removedIds:
       total:
         typeof current.total === "number" ? Math.max(0, current.total - removedIds.size) : current.total,
     };
-  });
-
-  const pagedEntries = queryClient.getQueriesData<CollectionResponse<Record<string, unknown>>>({
-    queryKey: ["likes-paged"],
-  });
-
-  pagedEntries.forEach(([key, value]) => {
-    if (!value) return;
-    queryClient.setQueryData<CollectionResponse<Record<string, unknown>>>(key, {
-      ...value,
-      collection: (value.collection || []).filter((item) => {
-        const trackId = getTrackId(item);
-        return trackId == null || !removedIds.has(trackId);
-      }),
-    });
   });
 
   patchProgressiveCollection(
