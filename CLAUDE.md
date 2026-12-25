@@ -131,8 +131,7 @@ Frontend:
   violations.
 - Colours are tokens, never raw hex (brand gradient excepted) or
   alpha-modified text; primary buttons are dark text on orange on purpose.
-- Anything pinned to the bottom of an app page offsets by `--mobile-nav-h`;
-  anything fixed to the top by `--announcement-h`.
+- Anything pinned to the bottom of an app page offsets by `--mobile-nav-h`.
 - Cole's own window is below `lg`: check UI at his width, not only 1280.
 - `sc-toolkit-*` localStorage keys and postMessage types keep their names
   (extension contract, and users' saved state).

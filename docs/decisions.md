@@ -124,6 +124,8 @@ All nine decided by Cole on 2026-12-23; the reasons are in
 - Rebrand announcements are localStorage-gated only, no DB (2026-09-10), same
   posture as "What's new". Order of precedence: rebrand modal, then "What's
   new", and the name vote is gone — never two at once.
+  The site-wide banner was retired on 2026-12-25; the modal and the FAQ
+  entry stay.
 - Headline "The Ultimate SoundCloud Toolkit" kept as-is — only subhead copy
   added around it (2026-07-08).
 - Landing keeps exactly 3 animation components as signatures: FlickeringGrid

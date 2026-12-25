@@ -1104,7 +1104,7 @@ export default function PlaylistModifierPage() {
           <div
             className={
               showEditor
-                ? "min-w-0 lg:sticky lg:top-[calc(var(--announcement-h)+1.5rem)] lg:self-start"
+                ? "min-w-0 lg:sticky lg:top-6 lg:self-start"
                 : undefined
             }
           >

@@ -117,24 +117,6 @@ hand.
   2026-12-25 `/tools/likes-to-playlist.png` still answered 200 after the
   deploy that replaced it with a `.webp`. Nothing links to such a file, but
   do not count on a deploy to take one down.
-- The rebrand banner publishes its height as `--announcement-h` and the two
-  `position: fixed` headers (landing nav in `app/(home)/page.tsx`, mobile header in
-  `AppShell.tsx`) read it as their `top`. If you add another fixed element
-  anchored to the top of the viewport, give it the same offset or it will sit
-  underneath the banner. The variable is declared `0px` in `globals.css`, so
-  everything is correct when there is no banner.
-- The banner is in the static HTML of every page (it used to mount after
-  hydration and shift the page). Two inline scripts in `app/layout.tsx` make
-  that safe, and both come from `lib/rebrand.ts`: one in `<head>` marks
-  `<html>` when this browser dismissed the banner, so CSS hides it before
-  paint; one **directly after the banner** publishes `--announcement-h`
-  before the fixed headers are parsed. If the banner moves, the second
-  script moves with it. A `<noscript>` rule hides the banner when nothing
-  can run.
-- The rebrand modal is mounted by `(app)/layout.tsx`, the banner by the root
-  layout, so acknowledging the modal reaches the banner only through
-  `REBRAND_STATE_EVENT`. A `storage` event will not do it — that one fires in
-  other tabs, not this one.
 - `validateRebrandVote` must stay AHEAD of the closed-vote 410 in
   `routes/feedback.js`. That POST is what
   `tests/routes/feedback-authz.test.js` uses to prove a cross-site

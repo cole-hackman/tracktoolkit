@@ -141,7 +141,7 @@ section headings. `h3` inside a panel uses `SectionHeading`.
 ### 2.4 Workbench (`ToolLayout`)
 
 List left (2/3), action panel right (1/3) from `lg`; stacked below it, list
-first. The aside is sticky and `self-start`, offset by `--announcement-h`.
+first. The aside is sticky and `self-start`.
 The action panel holds, in order: the selection summary (count, total
 tracks), the settings (mode toggle, name, target), then the `ActionBar`
 with the primary button full width (`layout="stretch"`).

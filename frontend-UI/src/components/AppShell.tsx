@@ -266,7 +266,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         ref={asideRef}
         className={cn(
-          "hidden lg:flex flex-col sticky top-[var(--announcement-h)] h-[calc(100dvh-var(--announcement-h))] self-start overflow-hidden bg-gradient-to-b from-[#FAFAFA] to-white dark:from-background dark:to-background border-r border-gray-200/80 dark:border-border transition-all duration-200 shrink-0",
+          "hidden lg:flex flex-col sticky top-0 h-dvh self-start overflow-hidden bg-gradient-to-b from-[#FAFAFA] to-white dark:from-background dark:to-background border-r border-gray-200/80 dark:border-border transition-all duration-200 shrink-0",
           effectiveCollapsed ? "w-[56px]" : "w-56",
         )}
         onMouseEnter={() => setIsHovered(true)}
@@ -335,8 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile header. Navigation itself lives in the tab bar below. */}
       <header
-        className="lg:hidden fixed left-0 right-0 z-50 bg-white/95 dark:bg-background/95 backdrop-blur-sm border-b border-gray-200/80 dark:border-border h-12 flex items-center justify-center px-[max(1rem,env(safe-area-inset-left))]"
-        style={{ top: "var(--announcement-h)" }}
+        className="lg:hidden fixed left-0 right-0 top-0 z-50 bg-white/95 dark:bg-background/95 backdrop-blur-sm border-b border-gray-200/80 dark:border-border h-12 flex items-center justify-center px-[max(1rem,env(safe-area-inset-left))]"
       >
         <Link href="/dashboard" className="flex items-center">
           <BrandWordmark className="h-7 w-auto text-foreground" />

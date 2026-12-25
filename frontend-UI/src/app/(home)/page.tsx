@@ -220,8 +220,7 @@ export default function Home() {
       <div className="min-h-screen bg-background text-foreground">
         {/* Navigation */}
         <nav
-          className="fixed inset-x-0 z-40 flex items-center justify-center pt-4 sm:pt-6"
-          style={{ top: "var(--announcement-h)" }}
+          className="fixed inset-x-0 top-0 z-40 flex items-center justify-center pt-4 sm:pt-6"
         >
           <div className="mx-auto flex w-full max-w-6xl px-4 sm:px-6">
             <div className="glass-card flex w-full items-center justify-between rounded-full border px-4 py-2 sm:px-6 sm:py-3">

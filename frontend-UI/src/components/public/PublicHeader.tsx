@@ -8,9 +8,8 @@ const LINKS = [
 ];
 
 /**
- * The top bar of the tool pages and guides. In normal flow, not fixed, so it
- * needs nothing from `--announcement-h`. "Get started" is the nav's word for
- * sign-in (the funnel's naming: nav "Get started", page "Connect with
+ * The top bar of the tool pages and guides, in normal flow. "Get started" is
+ * the nav's word for sign-in (the funnel's naming: nav "Get started", page "Connect with
  * SoundCloud", login "Continue with SoundCloud").
  */
 export function PublicHeader() {
