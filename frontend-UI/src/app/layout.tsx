@@ -3,7 +3,7 @@ import { Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { RebrandBanner } from "@/components/RebrandBanner";
-import { REBRAND_DISMISSED_SCRIPT, REBRAND_HEIGHT_SCRIPT } from "@/lib/rebrand";
+import { REBRAND_BANNER_ID, REBRAND_DISMISSED_SCRIPT, REBRAND_HEIGHT_SCRIPT } from "@/lib/rebrand";
 
 const display = Space_Grotesk({
   subsets: ["latin"],
@@ -107,6 +107,11 @@ export default function RootLayout({
       <head>
         <meta name="theme-color" content="#FF5500" />
         <script dangerouslySetInnerHTML={{ __html: REBRAND_DISMISSED_SCRIPT }} />
+        {/* Without JavaScript nothing can publish the banner's height or
+            dismiss it, so it is not shown (as before it was in the HTML). */}
+        <noscript>
+          <style>{`#${REBRAND_BANNER_ID}{display:none}`}</style>
+        </noscript>
       </head>
       <body className="antialiased font-sans">
         <a href="#main-content" className="skip-link">

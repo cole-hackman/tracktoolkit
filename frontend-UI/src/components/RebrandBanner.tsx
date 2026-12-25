@@ -83,6 +83,8 @@ export function RebrandBanner() {
       id={REBRAND_BANNER_ID}
       role="region"
       aria-label="Site announcement"
+      // In every page's HTML now: keep it out of search result snippets.
+      data-nosnippet=""
       className="sticky top-0 z-40 border-b border-primary/25 bg-primary/10 backdrop-blur-sm"
     >
       <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
