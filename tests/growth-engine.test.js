@@ -3,6 +3,15 @@ import {
   GrowthEngine, SEED_SAMPLE_MAX, startEngagementJob, cancelEngagementJob,
 } from '../server/lib/growth-engine.js';
 
+// Deterministic clock: the engine reads Date.now() only to compare with its
+// deadline, so a controllable stand-in replaces wall-clock timing.
+function useFakeClock() {
+  const T = 1_000_000;
+  let now = T;
+  const spy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+  return { T, setNow: (v) => { now = v; }, restore: () => spy.mockRestore() };
+}
+
 describe('GrowthEngine', () => {
   let mockSoundCloudClient;
   let growthEngine;
@@ -227,18 +236,24 @@ describe('GrowthEngine', () => {
     test('skips candidate track lookups when the budget runs out mid-scan', async () => {
       mockSoundCloudClient.getFollowings.mockResolvedValue([]);
       mockSoundCloudClient.getFollowers.mockResolvedValue([]);
+      const clock = useFakeClock();
       mockSoundCloudClient.getUserFollowers.mockImplementation(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        clock.setNow(clock.T + 50); // the budget is gone as the crawl returns
         return [{ id: 101, username: 'late', followers_count: 100, followings_count: 100, track_count: 2 }];
       });
       mockSoundCloudClient.getRelatedArtists.mockResolvedValue([]);
       mockSoundCloudClient.getUserTracks.mockResolvedValue([]);
 
-      const result = await growthEngine.discoverSuggestions({
-        ...baseOpts,
-        inspirationUserIds: [1],
-        timeBudgetMs: 50,
-      });
+      let result;
+      try {
+        result = await growthEngine.discoverSuggestions({
+          ...baseOpts,
+          inspirationUserIds: [1],
+          timeBudgetMs: 50,
+        });
+      } finally {
+        clock.restore();
+      }
 
       expect(result.suggestions).toHaveLength(1);
       expect(result.suggestions[0].suggestedTrack).toBeNull();
@@ -358,8 +373,9 @@ describe('GrowthEngine', () => {
       mockSoundCloudClient.getFollowings.mockResolvedValue([]);
       mockSoundCloudClient.getFollowers.mockResolvedValue([]);
       mockSoundCloudClient.getRelatedArtists.mockResolvedValue([]);
+      const clock = useFakeClock();
       mockSoundCloudClient.getUserFollowers.mockImplementation(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        clock.setNow(clock.T + 50); // the budget is gone as the crawl returns
         return [
           { id: 1001, username: 'a', followers_count: 100, followings_count: 100, track_count: 2 },
           { id: 1002, username: 'b', followers_count: 90, followings_count: 100, track_count: 2 },
@@ -369,11 +385,16 @@ describe('GrowthEngine', () => {
         { id: 5, genre: 'House', tag_list: '' },
       ]);
 
-      const result = await growthEngine.discoverSuggestions({
-        ...focusOpts,
-        genre: 'house',
-        timeBudgetMs: 50,
-      });
+      let result;
+      try {
+        result = await growthEngine.discoverSuggestions({
+          ...focusOpts,
+          genre: 'house',
+          timeBudgetMs: 50,
+        });
+      } finally {
+        clock.restore();
+      }
 
       expect(result.suggestions).toEqual([]);
       expect(result.stats).toMatchObject({
@@ -384,15 +405,6 @@ describe('GrowthEngine', () => {
         genreSkipped: 2,
       });
     });
-
-    // Deterministic clock: the engine reads Date.now() only to compare with its
-    // deadline, so a controllable stand-in replaces wall-clock timing.
-    function useFakeClock() {
-      const T = 1_000_000;
-      let now = T;
-      const spy = jest.spyOn(Date, 'now').mockImplementation(() => now);
-      return { T, setNow: (v) => { now = v; }, restore: () => spy.mockRestore() };
-    }
 
     function thirtyFollowers() {
       mockSoundCloudClient.getFollowings.mockResolvedValue([]);
