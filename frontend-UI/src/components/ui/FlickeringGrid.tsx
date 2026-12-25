@@ -12,6 +12,8 @@ interface FlickeringGridProps {
   height?: number;
   className?: string;
   maxOpacity?: number;
+  /** Redraws per second. Each redraw re-rolls cells, so this sets how lively it looks. */
+  fps?: number;
 }
 
 export function FlickeringGrid({
@@ -23,6 +25,7 @@ export function FlickeringGrid({
   height,
   className,
   maxOpacity = 0.15,
+  fps = 20,
 }: FlickeringGridProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -106,8 +109,14 @@ export function FlickeringGrid({
     // Every frame repaints every cell, so run only while someone can see it.
     let rafId: number | null = null;
     let onScreen = false;
-    const loop = () => {
-      draw(ctx, cols, rows, opacities, w, h);
+    let lastDraw = 0;
+    const frameMs = 1000 / fps;
+    const loop = (now: number) => {
+      // A screen refreshes 60 or 120 times a second; the grid need not.
+      if (now - lastDraw >= frameMs) {
+        draw(ctx, cols, rows, opacities, w, h);
+        lastDraw = now;
+      }
       rafId = requestAnimationFrame(loop);
     };
     const update = () => {
@@ -133,7 +142,7 @@ export function FlickeringGrid({
       document.removeEventListener("visibilitychange", update);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [width, height, setupCanvas, draw]);
+  }, [width, height, fps, setupCanvas, draw]);
 
   return (
     <div ref={containerRef} className={cn("h-full w-full", className)}>
