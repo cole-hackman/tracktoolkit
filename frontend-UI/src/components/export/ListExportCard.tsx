@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Download, Loader2 } from "lucide-react";
 import {
@@ -22,6 +22,8 @@ const PREVIEW_BOX_CLASS =
   "mt-3 max-h-48 overflow-y-auto rounded-xl border border-border bg-muted/30 p-3 " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring " +
   "focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+// A little slack over PREVIEW_LINE_COUNT, for items that produce no line.
+const PREVIEW_ITEM_COUNT = 20;
 
 type Phase = "idle" | "loading" | "ready" | "empty" | "error";
 
@@ -105,9 +107,20 @@ export function ListExportCard({
     );
   };
 
-  const previewContent =
-    items.length > 0 && selectedFormat ? selectedFormat.build(items) : "";
-  const previewLines = previewContent.split("\n").filter((l) => l.length > 0).slice(0, PREVIEW_LINE_COUNT);
+  // Built from the first few items, not the whole list, which can be tens of
+  // thousands long (the same reason as in `TrackExportCard`). "URLs only" skips
+  // items without a link, so the slice grows until the preview is full.
+  const previewLines = useMemo(() => {
+    if (items.length === 0 || !selectedFormat) return [];
+    for (let count = PREVIEW_ITEM_COUNT; ; count *= 2) {
+      const lines = selectedFormat
+        .build(items.slice(0, count))
+        .split("\n")
+        .filter((l) => l.length > 0)
+        .slice(0, PREVIEW_LINE_COUNT);
+      if (lines.length === PREVIEW_LINE_COUNT || count >= items.length) return lines;
+    }
+  }, [items, selectedFormat]);
   const isLoading = phase === "loading";
 
   const body = (
