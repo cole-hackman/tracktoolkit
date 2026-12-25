@@ -28,6 +28,7 @@ import { useProgressiveLikes, progressiveStatus, selectAllLabel } from "@/lib/pr
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { matchesSearch, searchTerms } from "@/lib/list-search";
 import { runField, startRun } from "@/lib/run-id";
+import { formatDuration } from "@/lib/utils";
 
 interface Track {
   id: number;
@@ -241,12 +242,6 @@ export default function LikeManagerPage() {
       setRemoving(false);
       setUnlikeProgress(null);
     }
-  };
-
-  const formatDuration = (ms: number) => {
-    const minutes = Math.floor(ms / 60000);
-    const seconds = Math.floor((ms % 60000) / 1000);
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
   };
 
   const debouncedSearch = useDebouncedValue(search, 150);

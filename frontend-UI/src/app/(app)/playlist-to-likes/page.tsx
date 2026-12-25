@@ -33,6 +33,7 @@ import { asArray } from "@/lib/api-shape";
 import { useListSearch } from "@/lib/list-search";
 import { useListSelection } from "@/lib/useListSelection";
 import { runField, startRun } from "@/lib/run-id";
+import { formatDuration } from "@/lib/utils";
 
 // SoundCloud bulk endpoints cap at 100 ids per request; chunk larger playlists.
 const LIKE_BATCH_SIZE = 100;
@@ -65,13 +66,6 @@ interface Outcome {
 
 const trackText = (track: PlaylistTrack) => `${track.title ?? ""} ${track.user?.username ?? ""}`;
 const trackId = (track: PlaylistTrack) => track.id;
-
-const formatDuration = (ms?: number) => {
-  if (!ms) return "";
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-};
 
 export default function PlaylistToLikesPage() {
   const queryClient = useQueryClient();
@@ -218,7 +212,7 @@ export default function PlaylistToLikesPage() {
         isSelected={selectedTracks.has(track.id)}
         onToggle={(e) => toggle(track, index, e)}
         rightSlot={
-          <span className="text-xs text-muted-foreground">{formatDuration(track.duration)}</span>
+          <span className="text-xs text-muted-foreground">{formatDuration(track.duration, "")}</span>
         }
       />
     ),

@@ -25,6 +25,7 @@ import {
   usePlaylistsQuery,
 } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
+import { formatDuration } from "@/lib/utils";
 
 interface Playlist {
   id: number;
@@ -261,12 +262,6 @@ export default function PlaylistHealthCheckPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const formatDuration = (ms: number) => {
-    const minutes = Math.floor(ms / 60000);
-    const seconds = Math.floor((ms % 60000) / 1000);
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
   };
 
   // Only computed while the confirm dialog is open — no point building this

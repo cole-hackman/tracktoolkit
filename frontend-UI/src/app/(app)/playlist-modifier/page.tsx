@@ -52,6 +52,7 @@ import {
 } from "@/lib/queries";
 import { asArray } from "@/lib/api-shape";
 import posthog from "@/lib/analytics";
+import { formatDuration } from "@/lib/utils";
 
 interface Playlist {
   id: number;
@@ -599,12 +600,6 @@ export default function PlaylistModifierPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const formatDuration = (ms: number) => {
-    const minutes = Math.floor(ms / 60000);
-    const seconds = Math.floor((ms % 60000) / 1000);
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
   };
 
   const handleDownload = async (track: Track) => {
