@@ -260,8 +260,11 @@ export default function Home() {
         <main id="main-content" tabIndex={-1} className="focus:outline-none">
         {/* Hero Section */}
         <section className="relative overflow-hidden px-4 pb-20 pt-28 sm:px-6 sm:pt-32 md:pb-28 md:pt-40">
-          {/* Flickering grid background */}
-          <div className="pointer-events-none absolute inset-0 -z-20 opacity-60">
+          {/* Flickering grid background. z-0, not a negative layer: nothing
+              between here and the page wrapper makes a stacking context, so
+              below zero it is painted under the wrapper's background and
+              never seen (it was, from 2026-05 to 2026-12). */}
+          <div className="pointer-events-none absolute inset-0 z-0 opacity-60">
             <FlickeringGrid
               squareSize={4}
               gridGap={6}
