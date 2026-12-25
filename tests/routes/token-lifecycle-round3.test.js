@@ -50,6 +50,15 @@ const prismaMock = {
   growthAction: { create: jest.fn().mockResolvedValue({}) },
 };
 prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
+
+// Skip the real save-retry and batch delays. Still one event-loop turn per
+// sleep, so the retries do not collapse into a single run of microtasks.
+const realPacing = await import('../../server/lib/pacing.js');
+jest.unstable_mockModule('../../server/lib/pacing.js', () => ({
+  ...realPacing,
+  sleep: () => new Promise((resolve) => setImmediate(resolve)),
+}));
+
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/snapshot-cache.js', () => ({
   dropSnapshots: jest.fn().mockResolvedValue(undefined),
@@ -162,6 +171,8 @@ beforeEach(() => {
   global.fetch = jest.fn();
 });
 
+afterEach(() => { jest.useRealTimers(); });
+
 afterAll(() => {
   clockSpy?.mockRestore();
   if (ORIGINAL_ENCRYPTION_KEY === undefined) delete process.env.ENCRYPTION_KEY;
@@ -272,6 +283,7 @@ describe('growth job: SC_CANCELLED `continue` on the last target', () => {
 
     let settledResolve;
     const settled = new Promise((r) => { settledResolve = r; });
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'Date'] });
     const job = startEngagementJob(new GrowthEngine(soundcloudClient), {
       prisma: prismaMock, userId: 'user-last', accessToken: 'a', refreshToken: 'r',
       targets: [{ userId: 601 }], likeTracks: false,
@@ -279,12 +291,13 @@ describe('growth job: SC_CANCELLED `continue` on the last target', () => {
     });
     await first429;
     expect(cancelEngagementJob('user-last')).toBe(true);
+    await jest.advanceTimersByTimeAsync(1_000);      // the Retry-After
     await settled;
 
     expect(puts).toEqual(['PUT']);           // not re-sent: holds
     expect(job.errors).toEqual([]);          // holds
     expect(job.status).toBe('cancelled');    // fails: 'complete'
-  }, 15_000);
+  });
 });
 
 describe('genuine revocation while writes never recover', () => {
