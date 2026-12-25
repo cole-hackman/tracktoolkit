@@ -182,7 +182,7 @@ test("Download all queues SoundCloud's own downloads only, hands each file to on
   const downloads = collectHelperDownloads(page);
   const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Download all (3)" }).click();
-  const helper = await popupPromise;
+  await popupPromise;
 
   await expect(panel(page).getByText("3 started · 0 not available · 0 failed")).toBeVisible();
   await expect.poll(() => downloads.length).toBe(3);
@@ -336,7 +336,7 @@ test("first time in a browser: after the second file the queue stops and asks wh
   const downloads = collectHelperDownloads(page);
   const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Download all (3)" }).click();
-  const helper = await popupPromise;
+  await popupPromise;
 
   // The question is a modal, not a card inside a panel the user may never
   // open: live, it sat behind a grey "check needed" bar below `lg` and was
@@ -415,7 +415,7 @@ test("“No — try it again” hands the same file to the browser again", async
   const downloads = collectHelperDownloads(page);
   const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Download all (3)" }).click();
-  const helper = await popupPromise;
+  await popupPromise;
 
   await expect(checkDialog(page)).toBeVisible();
   await checkDialog(page).getByRole("button", { name: "No — try it again" }).click();

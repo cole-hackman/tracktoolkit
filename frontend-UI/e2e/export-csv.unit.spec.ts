@@ -1,6 +1,16 @@
 import { test, expect } from "@playwright/test";
 import { csvEscape } from "../src/lib/csv";
-import { escapeCsvCell, followingsToCsv, libraryToCsv, repostsToCsv, tracksToCsv } from "../src/lib/export";
+import {
+  buildDatedFilename,
+  buildExportContent,
+  escapeCsvCell,
+  followingsToCsv,
+  formatTitleArtistLine,
+  getArtistName,
+  libraryToCsv,
+  repostsToCsv,
+  tracksToCsv,
+} from "../src/lib/export";
 
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "viewport-independent unit tests");
@@ -112,4 +122,35 @@ test("libraryToCsv writes a row per track per section, with where it came from",
     `"Liked playlist","'=Set","'@dj","https://soundcloud.com/dj/sets/s","1","T","a","https://soundcloud.com/a/t","7"`,
     `"Liked playlist","'=Set","'@dj","https://soundcloud.com/dj/sets/s","2","Untitled","Unknown Artist","","8"`,
   ]);
+});
+
+/**
+ * The text export's lines. These ran in Jest against a copy of the functions;
+ * here they run against the ones the pages use.
+ */
+test("the artist is the display name, then the username, then Unknown Artist", () => {
+  expect(getArtistName({ display_name: "M83", username: "m83" })).toBe("M83");
+  expect(getArtistName({ username: "m83" })).toBe("m83");
+  expect(getArtistName(undefined)).toBe("Unknown Artist");
+});
+
+test("a text line is Title - Artist, and lines keep the order of the list", () => {
+  expect(formatTitleArtistLine({ id: 1, title: "Midnight City", user: { display_name: "M83", username: "m83" } })).toBe(
+    "Midnight City - M83",
+  );
+  const { content } = buildExportContent(
+    [
+      { id: 1, title: "A", user: { username: "u1" } },
+      { id: 2, title: "B", user: { display_name: "Artist B" } },
+      { id: 3, title: "C" },
+    ],
+    "title-artist",
+  );
+  expect(content.split("\n")).toEqual(["A - u1", "B - Artist B", "C - Unknown Artist"]);
+});
+
+test("an export file is named with its date", () => {
+  expect(buildDatedFilename("soundcloud-likes", "txt", new Date("2026-05-14T12:00:00"))).toBe(
+    "soundcloud-likes-2026-05-14.txt",
+  );
 });

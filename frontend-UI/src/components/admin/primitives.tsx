@@ -297,10 +297,6 @@ const STATUS_META: Record<OpStatus, { label: string; tone: Tone }> = {
   partial: { label: "PARTIAL", tone: "primary" },
 };
 
-export function statusTone(status: string): Tone {
-  return (STATUS_META as Record<string, { tone: Tone }>)[status]?.tone ?? "muted";
-}
-
 export function StatusPill({ status, className }: { status: string; className?: string }) {
   // Unknown statuses render as themselves in gray — never as a false "OK".
   const meta = (STATUS_META as Record<string, { label: string; tone: Tone }>)[status] ?? {

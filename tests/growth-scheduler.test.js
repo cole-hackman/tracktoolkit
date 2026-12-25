@@ -38,7 +38,9 @@ jest.unstable_mockModule('../server/lib/prisma.js', () => ({
 }));
 // The scheduler paces itself between users; one user per test, but keep the
 // suite honest about not sleeping.
+const realPacing = await import('../server/lib/pacing.js');
 jest.unstable_mockModule('../server/lib/pacing.js', () => ({
+  ...realPacing,
   sleep: jest.fn().mockResolvedValue(undefined),
   SC_WRITE_PACING_MS: 0,
 }));

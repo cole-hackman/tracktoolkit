@@ -1644,13 +1644,6 @@ class SoundCloudClient {
   }
 
   /**
-   * Get any user's profile
-   */
-  async getUserProfile(userId, accessToken, refreshToken) {
-    return this.scRequest(`/users/${userId}`, accessToken, refreshToken);
-  }
-
-  /**
    * Get any user's followers (paginated; see paginate() for crawl options)
    */
   async getUserFollowers(userId, accessToken, refreshToken, limit = 200, options = {}) {

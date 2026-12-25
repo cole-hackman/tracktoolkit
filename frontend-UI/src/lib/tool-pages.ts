@@ -19,7 +19,7 @@
 import { ALL_FAQS, type FaqEntry } from "@/lib/faq";
 
 export interface ToolPageScreenshot {
-  /** A file in /public, e.g. "/tools/combine.png". */
+  /** A file in /public, e.g. "/tools/combine.webp". */
   src: string;
   alt: string;
   width: number;
@@ -104,7 +104,7 @@ const SOURCES: ToolPageSource[] = [
     subjectOf: ["Can I merge playlists with more than 500 tracks?"],
     related: ["/likes-to-playlist", "/set-to-playlist"],
     screenshot: {
-      src: "/tools/combine-playlists.png",
+      src: "/tools/combine-playlists.webp",
       alt: "Combine Playlists in Track Toolkit: two playlists ticked in the list, with the total track count and the new playlist name beside it",
       width: 1600,
       height: 1000,
@@ -144,7 +144,7 @@ const SOURCES: ToolPageSource[] = [
     subjectOf: [],
     related: ["/combine", "/like-manager"],
     screenshot: {
-      src: "/tools/likes-to-playlist.png",
+      src: "/tools/likes-to-playlist.webp",
       alt: "Likes to Playlist in Track Toolkit: liked tracks filtered by a search, eleven ticked, with the new playlist name beside the list",
       width: 1600,
       height: 1000,
@@ -184,7 +184,7 @@ const SOURCES: ToolPageSource[] = [
     subjectOf: ["Can I unlike, unfollow or remove reposts in bulk?"],
     related: ["/likes-to-playlist", "/following-manager"],
     screenshot: {
-      src: "/tools/like-manager.png",
+      src: "/tools/like-manager.webp",
       alt: "Like Manager in Track Toolkit: a list of liked tracks with six ticked and the Unlike Selected button below",
       width: 1600,
       height: 1000,
@@ -226,7 +226,7 @@ const SOURCES: ToolPageSource[] = [
     ],
     related: ["/like-manager", "/likes-to-playlist"],
     screenshot: {
-      src: "/tools/following-manager.png",
+      src: "/tools/following-manager.webp",
       alt: "Following Manager in Track Toolkit: a list of followed accounts with five ticked and the Unfollow Selected button below; account names and pictures are blurred",
       width: 1600,
       height: 1000,
@@ -269,7 +269,7 @@ const SOURCES: ToolPageSource[] = [
     subjectOf: ["What is Set → Playlist?"],
     related: ["/combine", "/likes-to-playlist"],
     screenshot: {
-      src: "/tools/set-to-playlist.png",
+      src: "/tools/set-to-playlist.webp",
       alt: "Set to Playlist in Track Toolkit: a pasted DJ set tracklist, a playlist name and the Find on SoundCloud button",
       width: 1600,
       height: 1000,

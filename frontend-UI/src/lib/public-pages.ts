@@ -29,7 +29,7 @@ export interface PublicPage {
 /** Keyed by path. A page missing here fails the build (see `PUBLIC_PAGES`). */
 const PAGE_DATES: Record<string, { lastmod: string; fingerprint: string }> = {
   "/": { lastmod: "2026-12-23", fingerprint: "a2885c697efcd327" },
-  "/about/": { lastmod: "2026-09-22", fingerprint: "860aadf330dc67c9" },
+  "/about/": { lastmod: "2026-12-25", fingerprint: "78d1402aa118e774" },
   "/faq/": { lastmod: "2026-12-22", fingerprint: "fd43991861bcc3b6" },
   "/privacy/": { lastmod: "2026-12-22", fingerprint: "65fa74561ef39ebc" },
   "/terms/": { lastmod: "2026-09-23", fingerprint: "0950162287a8a89a" },
