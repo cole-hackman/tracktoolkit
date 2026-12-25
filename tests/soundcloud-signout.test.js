@@ -26,17 +26,29 @@ describe('signOut', () => {
   });
 
   test('carries its own short deadline, not the 30s fetch budget', async () => {
+    let signal;
     fetch.mockImplementation((_url, options = {}) =>
       new Promise((_resolve, reject) => {
-        options.signal?.addEventListener('abort', () =>
+        signal = options.signal;
+        signal.addEventListener('abort', () =>
           reject(new DOMException('The operation was aborted.', 'AbortError'))
         );
       })
     );
 
-    // If this used SC_FETCH_TIMEOUT_MS it would outlive the 5s jest default.
-    await expect(signOut('live-token')).resolves.toBe(false);
-  }, 10_000);
+    jest.useFakeTimers();
+    try {
+      const result = signOut('live-token');
+      // Its own 5s deadline: not before, and not SC_FETCH_TIMEOUT_MS later.
+      await jest.advanceTimersByTimeAsync(4_999);
+      expect(signal.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+      await expect(result).resolves.toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   test('never throws on an upstream error', async () => {
     fetch.mockResolvedValue(new Response('nope', { status: 500 }));

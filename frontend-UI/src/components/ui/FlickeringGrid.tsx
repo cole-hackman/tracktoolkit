@@ -26,7 +26,6 @@ export function FlickeringGrid({
 }: FlickeringGridProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const animationRef = useRef<number | null>(null);
 
   const setupCanvas = useCallback(
     (canvas: HTMLCanvasElement, w: number, h: number) => {
@@ -104,16 +103,35 @@ export function FlickeringGrid({
       return;
     }
 
-    let rafId: number;
+    // Every frame repaints every cell, so run only while someone can see it.
+    let rafId: number | null = null;
+    let onScreen = false;
     const loop = () => {
       draw(ctx, cols, rows, opacities, w, h);
       rafId = requestAnimationFrame(loop);
     };
-    rafId = requestAnimationFrame(loop);
-    animationRef.current = rafId;
+    const update = () => {
+      const shouldRun = onScreen && !document.hidden;
+      if (shouldRun && rafId === null) {
+        rafId = requestAnimationFrame(loop);
+      } else if (!shouldRun && rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+
+    // The observer reports once on observe(), which starts the loop.
+    const observer = new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      update();
+    });
+    observer.observe(canvas);
+    document.addEventListener("visibilitychange", update);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [width, height, setupCanvas, draw]);
 

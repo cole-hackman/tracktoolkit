@@ -59,7 +59,7 @@ test("phones get the portrait cut and wider screens the wide one", async ({ page
     return { ratio: r.width / r.height, poster: getComputedStyle(v).backgroundImage };
   });
   expect(ratio).toBeCloseTo(phone ? 20 / 29 : 8 / 5, 1);
-  expect(poster).toContain(phone ? "hero-loop-phone-poster.jpg" : "hero-loop-poster.jpg");
+  expect(poster).toContain(phone ? "hero-loop-phone-poster.webp" : "hero-loop-poster.webp");
   // The button never covers the phone cut.
   const [v, b] = await Promise.all([video.boundingBox(), page.getByRole("button", { name: "Pause the demo" }).boundingBox()]);
   if (phone) expect(b!.y).toBeGreaterThanOrEqual(v!.y + v!.height - 1);
