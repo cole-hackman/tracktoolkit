@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { jest } from '@jest/globals';
 
 // The flag module is pure apart from its boot log line; no database.
@@ -65,9 +66,10 @@ describe('the registry', () => {
 
   test('with no settings at all, nobody is in anything', () => {
     expect(describeFlags({ env: {} }).every((c) => c.percent === 0 && !c.killed)).toBe(true);
-    for (const id of IDS.slice(0, 500)) {
-      expect(flagsForUser(newUser(id), { env: {} })).toEqual({ flags: [], experiments: [] });
-    }
+    const nothing = { flags: [], experiments: [] };
+    const violations = IDS.slice(0, 500)
+      .filter((id) => !isDeepStrictEqual(flagsForUser(newUser(id), { env: {} }), nothing));
+    expect(violations).toEqual([]);
   });
 
   test('setting names are derived from the key', () => {
@@ -78,15 +80,16 @@ describe('the registry', () => {
 
 describe('bucketing', () => {
   test('is deterministic: the same flag and id always land in the same bucket', () => {
+    const violations = [];
     for (const id of IDS.slice(0, 200)) {
       const first = bucketFor(KEY, id);
-      expect(first).toBeGreaterThanOrEqual(0);
-      expect(first).toBeLessThan(100);
-      expect(Number.isInteger(first)).toBe(true);
-      expect(bucketFor(KEY, id)).toBe(first);
+      // Number.isInteger rules out NaN, so the range comparisons are sound.
+      if (!Number.isInteger(first) || first < 0 || first >= 100) violations.push({ id, broke: 'range', first });
+      if (bucketFor(KEY, id) !== first) violations.push({ id, broke: 'repeat' });
       // A number and its string form are the same unit.
-      expect(bucketFor(KEY, String(id))).toBe(first);
+      if (bucketFor(KEY, String(id)) !== first) violations.push({ id, broke: 'string form' });
     }
+    expect(violations).toEqual([]);
   });
 
   test('pins known values, so a change to the hash cannot pass unnoticed', () => {
@@ -151,10 +154,14 @@ describe('bucketing', () => {
 describe('stickiness', () => {
   test('the same account gets the same decision on every evaluation', () => {
     const env = running(100);
+    const violations = [];
     for (const id of IDS.slice(0, 300)) {
       const first = evaluateFlag(KEY, newUser(id), { env });
-      for (let i = 0; i < 3; i++) expect(evaluateFlag(KEY, newUser(id), { env })).toEqual(first);
+      for (let i = 0; i < 3; i++) {
+        if (!isDeepStrictEqual(evaluateFlag(KEY, newUser(id), { env }), first)) violations.push(id);
+      }
     }
+    expect(violations).toEqual([]);
   });
 
   test('raising the percent only adds accounts, and never changes an arm', () => {
@@ -165,18 +172,20 @@ describe('stickiness', () => {
     const hundred = at(100);
     let inTen = 0;
     let inFifty = 0;
+    const violations = [];
     for (const id of IDS) {
       if (ten.get(id).enabled) {
         inTen += 1;
-        expect(fifty.get(id)).toEqual(ten.get(id));
-        expect(hundred.get(id)).toEqual(ten.get(id));
+        if (!isDeepStrictEqual(fifty.get(id), ten.get(id))) violations.push({ id, broke: '10 vs 50' });
+        if (!isDeepStrictEqual(hundred.get(id), ten.get(id))) violations.push({ id, broke: '10 vs 100' });
       }
       if (fifty.get(id).enabled) {
         inFifty += 1;
-        expect(hundred.get(id)).toEqual(fifty.get(id));
+        if (!isDeepStrictEqual(hundred.get(id), fifty.get(id))) violations.push({ id, broke: '50 vs 100' });
       }
-      expect(hundred.get(id).enabled).toBe(true);
+      if (hundred.get(id).enabled !== true) violations.push({ id, broke: 'off at 100' });
     }
+    expect(violations).toEqual([]);
     expect(inTen).toBeGreaterThan(850);
     expect(inTen).toBeLessThan(1150);
     expect(inFifty).toBeGreaterThan(4800);
@@ -278,9 +287,9 @@ describe('experiment eligibility', () => {
 
   test('at 0 percent nobody is in, and /me lists nothing', () => {
     const env = running(0);
-    for (const id of IDS.slice(0, 300)) {
-      expect(evaluateFlag(KEY, newUser(id), { env }).reason).toBe('rollout-0');
-    }
+    const violations = IDS.slice(0, 300)
+      .filter((id) => evaluateFlag(KEY, newUser(id), { env }).reason !== 'rollout-0');
+    expect(violations).toEqual([]);
     expect(flagsForUser(newUser(1), { env })).toEqual({ flags: [], experiments: [] });
   });
 
@@ -422,11 +431,13 @@ describe('staged rollout', () => {
 
   test('each stage contains the one before it, and rolling back to 0 removes everyone', () => {
     const has = (percent, id) => isFlagEnabled('new-thing', newUser(id), { env: env(percent), flags: TEST_FLAGS });
+    const violations = [];
     for (const id of IDS) {
-      if (has(10, id)) expect(has(50, id)).toBe(true);
-      if (has(50, id)) expect(has(100, id)).toBe(true);
-      expect(has(0, id)).toBe(false);
+      if (has(10, id) && has(50, id) !== true) violations.push({ id, broke: 'in at 10, not at 50' });
+      if (has(50, id) && has(100, id) !== true) violations.push({ id, broke: 'in at 50, not at 100' });
+      if (has(0, id) !== false) violations.push({ id, broke: 'in at 0' });
     }
+    expect(violations).toEqual([]);
   });
 
   test('a rollout ignores first login: existing accounts are in it too', () => {
