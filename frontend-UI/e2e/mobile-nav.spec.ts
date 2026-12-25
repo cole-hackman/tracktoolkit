@@ -238,6 +238,9 @@ test.describe("mobile nav sheets", () => {
   });
 
   test("the open More sheet has no serious or critical axe violations", async ({ page }) => {
+    // The sheet fades in over 200 ms; an audit inside the fade reads the
+    // blended colours as a contrast failure.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await sheetTab(page, "More").click();
     await expect(page.getByRole("dialog")).toBeVisible();
 
