@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Breadcrumbs } from "@/components/public/Breadcrumbs";
+import { LibraryFlow } from "@/components/public/LibraryFlow";
 import { PublicShell } from "@/components/public/PublicShell";
 import { NAV_LINKS } from "@/lib/nav";
 import { pageMetadata } from "@/lib/seo";
@@ -35,6 +36,8 @@ export default function ToolsIndex() {
         free. Of those, {TOOL_PAGES.length} have a page of their own here;
         the rest are in the app once you connect.
       </p>
+
+      <LibraryFlow className="mt-8" />
 
       <ul className="mt-10 space-y-3">
         {TOOL_PAGES.map((page) => (

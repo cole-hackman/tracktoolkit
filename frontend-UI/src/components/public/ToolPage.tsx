@@ -5,6 +5,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Breadcrumbs } from "@/components/public/Breadcrumbs";
 import { ConnectButton } from "@/components/public/ConnectButton";
 import { FaqList } from "@/components/public/FaqItems";
+import { HealthCheckExample } from "@/components/public/HealthCheckExample";
 import { PublicShell } from "@/components/public/PublicShell";
 import { toolPageForHref, type ToolPage as ToolPageData } from "@/lib/tool-pages";
 
@@ -62,6 +63,8 @@ export function ToolPage({ page }: { page: ToolPageData }) {
           />
         </figure>
       )}
+
+      {page.href === "/playlist-health-check" && <HealthCheckExample />}
 
       <div className="mt-10 space-y-6">
         <Panel title="How it works">
