@@ -1,3 +1,4 @@
+import { types } from 'node:util';
 import helmet from 'helmet';
 import logger from '../lib/logger.js';
 import { safeError } from '../lib/safe-error.js';
@@ -101,21 +102,25 @@ export const securityHeaders = (req, res, next) => {
 
 
 /**
- * Middleware to prevent API key leakage in error responses
+ * Middleware that strips secret-shaped fields from every JSON response.
+ *
+ * `res.json` is handed a copy of the body made by `sanitizeResponseBody`,
+ * and Express serialises that copy, once.
  */
 export const preventKeyLeakage = (req, res, next) => {
   const originalJson = res.json.bind(res);
-  
+
   res.json = function(data) {
-    // Remove any potential secrets from response
     if (data && typeof data === 'object') {
-      const sanitized = JSON.parse(JSON.stringify(data));
-      removeSecrets(sanitized);
-      return originalJson(sanitized);
+      // A `json replacer` would be shown the keys the fast path sets to
+      // `undefined`. This app sets none; if one is ever added, its
+      // responses take the round trip.
+      const replacer = res.app && res.app.get('json replacer');
+      return originalJson(replacer ? sanitizeByRoundTrip(data) : sanitizeResponseBody(data));
     }
     return originalJson(data);
   };
-  
+
   next();
 };
 
@@ -151,6 +156,187 @@ function removeSecrets(obj) {
       removeSecrets(obj[key]);
     }
   }
+}
+
+/**
+ * The guard as it was first written, and still its definition: serialise,
+ * parse, delete every secret-shaped key. It costs three passes and a full
+ * copy, which on a 5,000-track response blocked the one worker for about
+ * 100 ms. `sanitizeResponseBody` gives the same bytes in one pass and falls
+ * back to this for anything it does not recognise;
+ * tests/key-leakage-equivalence.test.js holds the two to the same output.
+ */
+export function sanitizeByRoundTrip(data) {
+  const sanitized = JSON.parse(JSON.stringify(data));
+  removeSecrets(sanitized);
+  return sanitized;
+}
+
+const KEY_PLAIN = 0;
+const KEY_SECRET = 1;
+const KEY_UNSUPPORTED = 2;
+
+// What a key name means, remembered per name: responses repeat a few hundred
+// names thousands of times. Only short names without digits are remembered,
+// so a body keyed by id cannot fill the table, and the table is capped.
+const KEY_KIND_CACHE_MAX = 5000;
+const CACHEABLE_KEY_RE = /^[^0-9]{1,40}$/;
+const keyKinds = new Map();
+
+function keyKind(key) {
+  let kind = keyKinds.get(key);
+  if (kind === undefined) {
+    if (key === '__proto__') kind = KEY_UNSUPPORTED;
+    else kind = SECRET_FIELD_RE.test(key.toLowerCase()) ? KEY_SECRET : KEY_PLAIN;
+    if (keyKinds.size < KEY_KIND_CACHE_MAX && CACHEABLE_KEY_RE.test(key)) keyKinds.set(key, kind);
+  }
+  return kind;
+}
+
+/** Returned by `snapshot` for a value only the round trip is trusted with. */
+const UNSUPPORTED = Symbol('unsupported');
+
+// Response bodies are a few levels deep. Past this the body is a cycle or
+// something unusual, and the round trip decides (it throws on a cycle).
+const MAX_DEPTH = 64;
+// Far above any list a route returns (the largest are a few thousand rows).
+const MAX_ARRAY_LENGTH = 10_000_000;
+
+// As it was when this module loaded.
+const DATE_TO_JSON = Date.prototype.toJSON;
+
+/** Returned by `leafFor` when a value has to go the long way. */
+const NOT_A_LEAF = Symbol('not-a-leaf');
+
+/**
+ * What to put in the copy for a value that is not an object, so that
+ * JSON.stringify then writes it without calling anything.
+ *
+ * A BigInt is serialised through `BigInt.prototype.toJSON` (set in
+ * server/index.js); that is called here, once, and its answer is kept if it
+ * is a plain value. A function is left out by JSON.stringify unless it has a
+ * `toJSON`; without one it is copied as `undefined`, which is left out too.
+ */
+function leafFor(item, key) {
+  const type = typeof item;
+  if (type === 'bigint') {
+    const hook = BigInt.prototype.toJSON;
+    if (typeof hook !== 'function') return NOT_A_LEAF; // the round trip throws
+    const written = hook.call(item, key);
+    const writtenType = typeof written;
+    if (written !== null && (writtenType === 'object' || writtenType === 'function' || writtenType === 'bigint' || writtenType === 'symbol')) {
+      return NOT_A_LEAF;
+    }
+    return written;
+  }
+  if (type === 'function') return typeof item.toJSON === 'function' ? NOT_A_LEAF : undefined;
+  return item;
+}
+
+/**
+ * A copy of `value` holding only what may be sent: every secret-shaped key
+ * set to `undefined`, which JSON.stringify leaves out exactly as it does a
+ * missing key.
+ *
+ * The result holds new objects and arrays, plain values, and the text of
+ * each Date, each read from the body once. So what was checked is what
+ * Express serialises, and nothing the handler passed in is written to
+ * (handlers send cached objects). A body that turns out to need the round
+ * trip is read again by it.
+ *
+ * Only plain data is handled: plain objects, plain arrays, Dates and
+ * primitives. Anything with a `toJSON`, any class instance, Map, Buffer,
+ * boxed primitive and the like returns UNSUPPORTED.
+ */
+function snapshot(value, depth) {
+  if (depth > MAX_DEPTH) return UNSUPPORTED;
+
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype || typeof value.toJSON === 'function') {
+      return UNSUPPORTED;
+    }
+    // Only a Proxy can make a length odd. One that is not a number throws
+    // here and in JSON.stringify alike; an absurd one goes the long way.
+    let length = +value.length;
+    if (length > MAX_ARRAY_LENGTH) return UNSUPPORTED;
+    length = length > 0 ? Math.floor(length) : 0;
+    const copy = [];
+    for (let i = 0; i < length; i += 1) {
+      const item = value[i];
+      if (item !== null && typeof item === 'object') {
+        const out = snapshot(item, depth + 1);
+        if (out === UNSUPPORTED) return UNSUPPORTED;
+        copy.push(out);
+      } else {
+        const leaf = leafFor(item, String(i));
+        if (leaf === NOT_A_LEAF) return UNSUPPORTED;
+        copy.push(leaf);
+      }
+    }
+    return copy;
+  }
+
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    // A Date serialises to a string (null when invalid): keep that text.
+    if (proto === Date.prototype && value.toJSON === DATE_TO_JSON) {
+      const text = DATE_TO_JSON.call(value);
+      return text === null || typeof text === 'string' ? text : UNSUPPORTED;
+    }
+    return UNSUPPORTED;
+  }
+  if (typeof value.toJSON === 'function') return UNSUPPORTED;
+  // A boxed primitive serialises as its primitive whatever its prototype.
+  if (types.isBoxedPrimitive(value)) return UNSUPPORTED;
+  // JSON.rawJSON() text is written as it is; the round trip re-parses it.
+  if (proto === null && typeof JSON.isRawJSON === 'function' && JSON.isRawJSON(value)) return UNSUPPORTED;
+  // The spread below would read symbol-keyed getters, which JSON never does.
+  if (Object.getOwnPropertySymbols(value).length !== 0) return UNSUPPORTED;
+
+  const copy = { ...value };
+  // An enumerable `toJSON` that was not a function a moment ago.
+  if (typeof copy.toJSON === 'function') return UNSUPPORTED;
+  const keys = Object.keys(copy);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    const kind = keyKind(key);
+    if (kind === KEY_UNSUPPORTED) return UNSUPPORTED;
+
+    const item = copy[key];
+    if (kind === KEY_SECRET) {
+      // The round trip serialises a value before it drops it, and throws
+      // if it cannot. Only a value that is certain to serialise is dropped
+      // here; an object, a function or a BigInt goes the long way.
+      if (item !== null && (typeof item === 'object' || typeof item === 'function' || typeof item === 'bigint')) {
+        return UNSUPPORTED;
+      }
+      copy[key] = undefined;
+    } else if (item !== null && typeof item === 'object') {
+      const out = snapshot(item, depth + 1);
+      if (out === UNSUPPORTED) return UNSUPPORTED;
+      copy[key] = out;
+    } else if (typeof item === 'bigint' || typeof item === 'function') {
+      const leaf = leafFor(item, key);
+      if (leaf === NOT_A_LEAF) return UNSUPPORTED;
+      copy[key] = leaf;
+    }
+  }
+  return copy;
+}
+
+/**
+ * What `res.json` may send for `data`: the same JSON `sanitizeByRoundTrip`
+ * would produce, without the round trip when the body is plain data.
+ */
+export function sanitizeResponseBody(data) {
+  let copy;
+  try {
+    copy = snapshot(data, 0);
+  } catch {
+    // A getter or Proxy trap that throws: let the round trip meet it.
+    copy = UNSUPPORTED;
+  }
+  return copy === UNSUPPORTED ? sanitizeByRoundTrip(data) : copy;
 }
 
 /**
