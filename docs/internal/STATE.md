@@ -38,8 +38,9 @@
    compare and from-likes still answer 500 for SoundCloud errors; bulk-remove,
    bulk-add and search-tracks mount the limiter before the validator; two
    comments in `soundcloud-client.js` still say "see CLAUDE.md" (token code).
-7. Sweep 2026-12-25: every PR is merged and live. What it left, and why, is
-   in `docs/log/sweep-2026-12-25.md` ("Left, and why").
+7. **`seo-and-polish` (Cole merges: it touches `soundcloud-client.js`):**
+   `docs/seo-audit.md`, `docs/soundcloud-api-watch.md`, `docs/magic-ui.md`.
+   What the 2026-12-25 sweep left: `docs/log/sweep-2026-12-25.md`.
 8. Strays kept on purpose: branches `codex-branding`, `feat/hypeddit-runner`
    (local only, never push: this repo is public), `feature/ai-library-chat`.
    Undecided worktrees: `feat-bulk-run`, `feat-home-stats-faq`,

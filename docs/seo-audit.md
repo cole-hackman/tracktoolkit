@@ -104,3 +104,8 @@ AGENTS.md (nothing true to add), and `core-nosnippet` (false alarm:
 4. **Copy to read:** the new titles and descriptions.
 5. **HSTS preload** (DNS-level and hard to undo): optional, no ranking effect.
 6. **CSP:** decide whether hashed inline scripts are worth the build step.
+
+The branch was rebased after these counts were taken, onto a `main` that
+adds the site footer to `/about/`, `/privacy/`, `/terms/` and
+`/accessibility/`. Nothing in the fixes changed, but the totals may move by a
+few when you re-run.
