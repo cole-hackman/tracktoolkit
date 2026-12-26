@@ -4,13 +4,6 @@
 
 @layer base {
   :root {
-    /* Height of the site-wide announcement banner, published by
-       components/RebrandBanner.tsx while it is visible, and before React
-       starts by an inline script in the root layout. The landing nav and
-       the app's mobile header are `position: fixed`, so they read this as
-       their `top` instead of sitting underneath the banner. 0px whenever
-       there is no banner. */
-    --announcement-h: 0px;
     /* Height of the mobile tab bar. See the media query below. */
     --mobile-nav-h: 0px;
 
@@ -205,13 +198,6 @@ body::before {
   z-index: -1;
 }
 
-/* Set on <html> before the first paint when this browser has dismissed the
-   banner (REBRAND_DISMISSED_SCRIPT in lib/rebrand.ts). The banner is in the
-   static HTML, so without this it would flash until React removes it. */
-[data-rebrand-banner="dismissed"] #rebrand-banner {
-  display: none;
-}
-
 /* ─── Accessibility ──────────────────────────────────────── */
 
 /* Skip-to-content link — visible only when focused */
@@ -387,8 +373,8 @@ textarea:focus-visible {
 }
 
 /* The grid lives on a pseudo-element: masking the console itself would fade
-   its content and create a stacking context that traps the inspector drawer
-   under the sticky announcement banner. */
+   its content and create a stacking context that traps the inspector
+   drawer. */
 .admin-console::before {
   content: "";
   position: absolute;

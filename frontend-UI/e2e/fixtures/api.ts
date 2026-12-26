@@ -459,12 +459,10 @@ const FAKE_GROWTH_ANALYTICS = {
 
 /**
  * Rebrand announcement gate — matches the keys/value `src/lib/rebrand.ts`
- * checks, so the one-time modal and the site-wide banner both treat the
- * current announcement as already acknowledged and stay out of the way of
- * whatever the test is actually looking at.
+ * checks, so the one-time modal treats the current announcement as already
+ * acknowledged and stays out of the way of whatever the test is looking at.
  */
 const REBRAND_ANNOUNCEMENT_VERSION = "2026-09-track-toolkit";
-const REBRAND_BANNER_KEY = "track-toolkit-rebrand-banner";
 const REBRAND_ACK_KEY = "track-toolkit-rebrand-ack";
 
 /** Matches `src/lib/whatsNew.ts` — keeps the unrelated "what's new" modal
@@ -730,13 +728,12 @@ function json(body: unknown, status = 200) {
 
 /**
  * Route every `/api/**` request to a fixed, obviously-fake response and seed
- * localStorage so the rebrand announcements don't cover the page under test.
+ * localStorage so the rebrand announcement doesn't cover the page under test.
  */
 export async function mockApi(page: Page): Promise<void> {
   await page.addInitScript(
-    ({ version, bannerKey, ackKey, whatsNewVersion, whatsNewKey }) => {
+    ({ version, ackKey, whatsNewVersion, whatsNewKey }) => {
       try {
-        window.localStorage.setItem(bannerKey, version);
         window.localStorage.setItem(ackKey, version);
         window.localStorage.setItem(whatsNewKey, whatsNewVersion);
       } catch {
@@ -745,7 +742,6 @@ export async function mockApi(page: Page): Promise<void> {
     },
     {
       version: REBRAND_ANNOUNCEMENT_VERSION,
-      bannerKey: REBRAND_BANNER_KEY,
       ackKey: REBRAND_ACK_KEY,
       whatsNewVersion: WHATS_NEW_VERSION,
       whatsNewKey: WHATS_NEW_DISMISS_KEY,

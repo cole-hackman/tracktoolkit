@@ -25,10 +25,9 @@ Page structure, results, pickers and search: `docs/internal/DESIGN-SYSTEM.md`.
   small text. Primary buttons are dark text on `#FF5500` (white is 3.29:1);
   do not lighten the gradient stops. Existing code breaks this rule in
   places; do not add to it.
-- The rebrand banner publishes `--announcement-h`; anything fixed to the top
-  of the viewport offsets by it. The tab bar (`MobileNav`, below `lg`)
-  publishes `--mobile-nav-h`; anything pinned to the bottom of an app page
-  offsets by it. Z-order: banner 40, tab bar 50, dialogs 70.
+- The tab bar (`MobileNav`, below `lg`) publishes `--mobile-nav-h`; anything
+  pinned to the bottom of an app page offsets by it. Z-order: page headers 40,
+  tab bar 50, dialogs 70.
 - `MOBILE_TABS` and `MORE_GROUPS` derive from `NAV` in `lib/nav.ts`; a new
   tool lands in More by itself.
 - Modals never stack: the rebrand modal first, then "What's new" on a later
