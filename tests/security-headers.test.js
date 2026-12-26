@@ -102,4 +102,13 @@ describe('Content-Security-Policy directives', () => {
   test('securityHeaders is still wired up as middleware', () => {
     expect(typeof securityHeaders).toBe('function');
   });
+
+  test('every document turns off the browser features no page uses', () => {
+    for (const path of ['/', '/admin', '/sort-likes/']) {
+      const headers = {};
+      const res = { setHeader: (name, value) => { headers[name] = value; }, removeHeader() {} };
+      securityHeaders({ path }, res, () => {});
+      expect(headers['Permissions-Policy']).toContain('camera=()');
+    }
+  });
 });

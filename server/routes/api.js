@@ -174,6 +174,19 @@ function sanitizeUrl(input = '') {
   }
 }
 
+/**
+ * Every like, falling back to the older favorites path when the current one
+ * fails. Not on a 429: both spend the same per-app likes quota (500 requests
+ * a day by default), so a second crawl only digs deeper.
+ */
+function crawlLikes(req) {
+  const crawl = (path) => soundcloudClient.paginate(path, req.accessToken, req.refreshToken, 200);
+  return crawl('/me/likes/tracks').catch((error) => {
+    if (error?.status === 429) throw error;
+    return crawl('/me/favorites');
+  });
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -284,17 +297,7 @@ router.get('/dashboard/summary', authenticateUser, instrumentRead('dashboard-sum
             userId,
             'default',
             async () => {
-              const collection = await soundcloudClient.paginate(
-                '/me/likes/tracks',
-                req.accessToken,
-                req.refreshToken,
-                200,
-              ).catch(() => soundcloudClient.paginate(
-                '/me/favorites',
-                req.accessToken,
-                req.refreshToken,
-                200,
-              ));
+              const collection = await crawlLikes(req);
               return { collection, total_results: collection.length };
             },
             CACHE_TTL.likes,
@@ -1336,17 +1339,7 @@ router.get('/likes', authenticateUser, instrumentRead('likes'), async (req, res)
       req,
       'likes',
       async () => {
-        const items = await soundcloudClient.paginate(
-          '/me/likes/tracks',
-          req.accessToken,
-          req.refreshToken,
-          200
-        ).catch(() => soundcloudClient.paginate(
-          '/me/favorites',
-          req.accessToken,
-          req.refreshToken,
-          200
-        ));
+        const items = await crawlLikes(req);
         harvestTracks(items);
         return items;
       },

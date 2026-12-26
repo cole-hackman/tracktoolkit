@@ -10,7 +10,7 @@ export const metadata: Metadata = pageMetadata({
   path: "/guides/",
   title: "SoundCloud Guides · Track Toolkit",
   description:
-    "Short guides to common SoundCloud problems: the 500-track playlist limit, blocked and deleted tracks, turning a DJ set into a playlist, and backing up your likes.",
+    "Short guides to the SoundCloud 500-track playlist limit, blocked tracks, turning a DJ set into a playlist and backing up likes.",
 });
 
 export default function GuidesIndex() {

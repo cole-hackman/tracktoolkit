@@ -28,27 +28,27 @@ export const GUIDES: Guide[] = [
   {
     slug: "soundcloud-500-track-playlist-limit",
     heading: "SoundCloud’s 500-track playlist limit, and how to get past it",
-    title: "SoundCloud’s 500-Track Playlist Limit, and How to Get Past It · Track Toolkit",
+    title: "Get Past SoundCloud’s 500-Track Playlist Limit · Track Toolkit",
     description:
-      "A SoundCloud playlist holds at most 500 tracks. How to keep a bigger collection together: split it into numbered playlists automatically when you merge or save likes.",
+      "A SoundCloud playlist holds at most 500 tracks. How to keep a bigger collection together by splitting it into numbered playlists.",
     tool: "/combine",
     published: "2026-12-09",
   },
   {
     slug: "remove-unavailable-tracks-from-soundcloud-playlists",
     heading: "How to remove blocked or deleted tracks from SoundCloud playlists",
-    title: "Remove Blocked or Deleted Tracks from SoundCloud Playlists · Track Toolkit",
+    title: "Remove Unavailable SoundCloud Playlist Tracks · Track Toolkit",
     description:
-      "Find the tracks in a SoundCloud playlist that are blocked, preview-only or no longer streamable, and remove them in one pass. What to do about tracks SoundCloud no longer returns.",
+      "Find the blocked, preview-only or unstreamable tracks in a SoundCloud playlist, remove them in one pass, and handle the rest.",
     tool: "/playlist-health-check",
     published: "2026-12-09",
   },
   {
     slug: "1001tracklists-to-soundcloud-playlist",
     heading: "How to turn a 1001Tracklists set into a SoundCloud playlist",
-    title: "Turn a 1001Tracklists Set into a SoundCloud Playlist · Track Toolkit",
+    title: "1001Tracklists Set to SoundCloud: How It Works · Track Toolkit",
     description:
-      "Copy a DJ set’s tracklist from 1001Tracklists, paste it, check the matches, and get one SoundCloud playlist in set order with the tracklist in its description.",
+      "Copy a DJ set’s tracklist from 1001Tracklists, paste it, check the matches and get one SoundCloud playlist in set order.",
     tool: "/set-to-playlist",
     published: "2026-12-09",
   },
@@ -57,7 +57,7 @@ export const GUIDES: Guide[] = [
     heading: "How to back up or export your SoundCloud likes",
     title: "Back Up or Export Your SoundCloud Likes · Track Toolkit",
     description:
-      "Two ways to keep a copy of your SoundCloud likes: download them as a text or CSV file, or save them as playlists on your SoundCloud account.",
+      "Two ways to keep a copy of your SoundCloud likes: download them as a text or CSV file, or save them as playlists you own.",
     tool: "/export",
     published: "2026-12-09",
   },

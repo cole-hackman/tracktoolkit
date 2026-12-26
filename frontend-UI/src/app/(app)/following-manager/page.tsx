@@ -37,10 +37,9 @@ interface Following {
   followers_count: number;
   track_count: number;
   reposts_count?: number;
-  last_modified?: string;
 }
 
-type SortOption = "alpha" | "followers" | "tracks" | "reposts" | "last_modified";
+type SortOption = "alpha" | "followers" | "tracks" | "reposts";
 
 // The list renders as a responsive CSS grid (1 column, 2 columns at
 // Tailwind's `md` breakpoint). Virtualizing a grid means virtualizing rows
@@ -248,32 +247,6 @@ export default function FollowingManagerPage() {
     return n.toString();
   };
 
-  const formatDate = (dateStr?: string | number | null) => {
-    if (!dateStr) return "N/A";
-    try {
-      let d = new Date(dateStr);
-      
-      // Fallback for Safari not parsing SC API "YYYY/MM/DD HH:MM:SS +0000" correctly
-      if (isNaN(d.getTime()) && typeof dateStr === "string" && dateStr.includes("/")) {
-        d = new Date(dateStr.replace(/\//g, "-").replace(" ", "T"));
-      }
-      
-      // Re-check validity
-      if (isNaN(d.getTime())) return "N/A";
-      
-      // Prevent "Dec 31, 1969" issue by rejecting zero or epoch-close dates
-      if (d.getFullYear() <= 1970) return "N/A";
-
-      return d.toLocaleDateString(undefined, { 
-        year: 'numeric', 
-        month: 'short', 
-        day: 'numeric' 
-      });
-    } catch {
-      return "N/A";
-    }
-  };
-
   const debouncedSearch = useDebouncedValue(search, 150);
 
   const filteredFollowings = useMemo(() => {
@@ -281,36 +254,19 @@ export default function FollowingManagerPage() {
     // every word must appear in the username.
     const terms = searchTerms(debouncedSearch);
 
-    const getParseableTime = (d?: string | null) => {
-      if (!d) return 0;
-      let parsed = new Date(d);
-      if (isNaN(parsed.getTime()) && typeof d === 'string' && d.includes('/')) {
-        parsed = new Date(d.replace(/\//g, '-').replace(' ', 'T'));
-      }
-      const time = parsed.getTime();
-      return isNaN(time) ? 0 : time;
-    };
-
-    // Precompute the last-modified timestamp once instead of re-parsing it
-    // (with the Safari fallback regex) twice per comparison inside .sort().
-    const withSortKey = followings
-      .filter((f) => {
-        const matchesQuery = matchesSearch(f.username ?? "", terms);
-        const matchesFilter = filterMode === "all" || !followers.has(f.id);
-        return matchesQuery && matchesFilter;
-      })
-      .map((f) => ({ following: f, lastModifiedMs: getParseableTime(f.last_modified) }));
-
-    withSortKey.sort((a, b) => {
-      if (sort === "alpha") return (a.following.username || "").localeCompare(b.following.username || "");
-      if (sort === "followers") return (b.following.followers_count || 0) - (a.following.followers_count || 0);
-      if (sort === "tracks") return (b.following.track_count || 0) - (a.following.track_count || 0);
-      if (sort === "reposts") return (b.following.reposts_count || 0) - (a.following.reposts_count || 0);
-      if (sort === "last_modified") return b.lastModifiedMs - a.lastModifiedMs; // Newest first
-      return 0;
+    const matching = followings.filter((f) => {
+      const matchesQuery = matchesSearch(f.username ?? "", terms);
+      const matchesFilter = filterMode === "all" || !followers.has(f.id);
+      return matchesQuery && matchesFilter;
     });
 
-    return withSortKey.map((entry) => entry.following);
+    return matching.sort((a, b) => {
+      if (sort === "alpha") return (a.username || "").localeCompare(b.username || "");
+      if (sort === "followers") return (b.followers_count || 0) - (a.followers_count || 0);
+      if (sort === "tracks") return (b.track_count || 0) - (a.track_count || 0);
+      if (sort === "reposts") return (b.reposts_count || 0) - (a.reposts_count || 0);
+      return 0;
+    });
   }, [followings, followers, debouncedSearch, filterMode, sort]);
 
   // Virtualize the grid by row (each row holds `columns` cards). A card's
@@ -453,7 +409,6 @@ export default function FollowingManagerPage() {
                   <option value="followers">Most Followers</option>
                   <option value="tracks">Most Tracks</option>
                   <option value="reposts">Most Reposts</option>
-                  <option value="last_modified">Recently Active</option>
                 </Select>
 
                 <div>
@@ -587,11 +542,6 @@ export default function FollowingManagerPage() {
                                   <span className="font-semibold text-foreground text-sm truncate">
                                     {user.username}
                                   </span>
-                                  {user.last_modified && (
-                                    <span className="shrink-0 text-xs px-1.5 py-0.5 rounded-full bg-secondary/80 text-muted-foreground">
-                                      Active: {formatDate(user.last_modified)}
-                                    </span>
-                                  )}
                                 </span>
                                 {/* Separators are decorative — a screen reader
                                     reads the three counts, not "middle dot". */}

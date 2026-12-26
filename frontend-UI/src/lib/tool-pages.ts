@@ -37,7 +37,8 @@ interface ToolPageSource {
   heading: string;
   /** `<title>`. */
   title: string;
-  /** Meta description: what the tool does, in about 155 characters. */
+  /** Meta description: what the tool does. Google cuts it at
+   * about 920px, which is roughly 130 characters. */
   description: string;
   /** The short answer under the heading. */
   answer: string;
@@ -75,9 +76,9 @@ const SOURCES: ToolPageSource[] = [
     name: "Combine Playlists",
     slug: "combine-playlists",
     heading: "Merge SoundCloud playlists",
-    title: "Merge SoundCloud Playlists, Past the 500-Track Limit · Track Toolkit",
+    title: "Merge SoundCloud Playlists Past 500 Tracks · Track Toolkit",
     description:
-      "Combine two or more SoundCloud playlists into one, with duplicates removed. Past 500 tracks the result is split into numbered playlists, so no track is dropped.",
+      "Combine SoundCloud playlists into one with duplicates removed. Past 500 tracks it splits into numbered parts, so none is dropped.",
     answer:
       "Pick two or more of your playlists and Combine writes their tracks into one playlist, each track once. SoundCloud caps a playlist at 500 tracks, so a bigger result is split into numbered playlists instead of being cut short.",
     steps: [
@@ -105,7 +106,7 @@ const SOURCES: ToolPageSource[] = [
     related: ["/likes-to-playlist", "/set-to-playlist"],
     screenshot: {
       src: "/tools/combine-playlists.webp",
-      alt: "Combine Playlists in Track Toolkit: two playlists ticked in the list, with the total track count and the new playlist name beside it",
+      alt: "Combine Playlists in Track Toolkit: two playlists ticked, with the track count and new name beside them",
       width: 1600,
       height: 1000,
     },
@@ -118,7 +119,7 @@ const SOURCES: ToolPageSource[] = [
     heading: "Turn your SoundCloud likes into a playlist",
     title: "SoundCloud Likes to Playlist · Track Toolkit",
     description:
-      "Save your SoundCloud likes as a playlist: pick tracks or select them all, name the playlist, and it is created on your account. Past 500 tracks it splits into numbered playlists.",
+      "Save your SoundCloud likes as a playlist on your account. Pick tracks or take them all; past 500 it splits into numbered parts.",
     answer:
       "Likes → Playlist lists your liked tracks, lets you pick some or all of them, and saves them as a new playlist or adds them to one you already have. Your likes stay as they are.",
     steps: [
@@ -145,7 +146,7 @@ const SOURCES: ToolPageSource[] = [
     related: ["/combine", "/like-manager"],
     screenshot: {
       src: "/tools/likes-to-playlist.webp",
-      alt: "Likes to Playlist in Track Toolkit: liked tracks filtered by a search, eleven ticked, with the new playlist name beside the list",
+      alt: "Likes to Playlist in Track Toolkit: searched likes, eleven ticked, with the new playlist name beside them",
       width: 1600,
       height: 1000,
     },
@@ -158,7 +159,7 @@ const SOURCES: ToolPageSource[] = [
     heading: "Bulk unlike tracks on SoundCloud",
     title: "Bulk Unlike SoundCloud Tracks · Like Manager · Track Toolkit",
     description:
-      "Unlike SoundCloud tracks in bulk: search and filter your likes, select many at once and unlike them together, after a review step. Free, with the official SoundCloud login.",
+      "Unlike SoundCloud tracks in bulk: search and filter your likes, select many at once, review the list and unlike them. Free.",
     answer:
       "SoundCloud has you unlike tracks one at a time. Like Manager lists your likes, lets you search, sort and filter them, and unlikes everything you select in one run.",
     steps: [
@@ -196,15 +197,15 @@ const SOURCES: ToolPageSource[] = [
     name: "Following Manager",
     slug: "following-manager",
     heading: "See who doesn’t follow you back on SoundCloud",
-    title: "Who Doesn’t Follow You Back on SoundCloud · Following Manager · Track Toolkit",
+    title: "Who Doesn’t Follow You Back on SoundCloud · Track Toolkit",
     description:
-      "See which SoundCloud accounts you follow don’t follow you back, then unfollow them in bulk after a review step. Free, with the official SoundCloud login.",
+      "See which SoundCloud accounts you follow don’t follow you back, then unfollow them in bulk after a review step. Free.",
     answer:
       "Following Manager loads who you follow and who follows you, and its Not Following Back filter shows the accounts that don’t follow you back. Select any of them, or anyone else you follow, and unfollow them together.",
     steps: [
       "Connect with SoundCloud and open Following Manager.",
       "When your followers have loaded, switch the filter to Not Following Back.",
-      "Search, or sort by A → Z, Most Followers, Most Tracks, Most Reposts or Recently Active, and select the accounts to unfollow.",
+      "Search, or sort by A → Z, Most Followers, Most Tracks or Most Reposts, and select the accounts to unfollow.",
       "Choose Unfollow Selected, check the list in the review step and confirm.",
     ],
     limits: [
@@ -227,7 +228,7 @@ const SOURCES: ToolPageSource[] = [
     related: ["/like-manager", "/likes-to-playlist"],
     screenshot: {
       src: "/tools/following-manager.webp",
-      alt: "Following Manager in Track Toolkit: a list of followed accounts with five ticked and the Unfollow Selected button below; account names and pictures are blurred",
+      alt: "Following Manager in Track Toolkit: five followed accounts ticked, names blurred, Unfollow Selected below",
       width: 1600,
       height: 1000,
     },
@@ -241,7 +242,7 @@ const SOURCES: ToolPageSource[] = [
     heading: "Turn a DJ set’s tracklist into a SoundCloud playlist",
     title: "1001Tracklists Set to SoundCloud Playlist · Track Toolkit",
     description:
-      "Paste a DJ set’s tracklist from 1001Tracklists, or Artist - Title lines, and get one SoundCloud playlist in set order with the tracklist in its description. You check every match first.",
+      "Paste a DJ set’s tracklist from 1001Tracklists, check the matches and get one SoundCloud playlist with the tracks in set order.",
     answer:
       "Paste the tracklist of a DJ set and Set → Playlist finds each track on SoundCloud, lets you check the matches, and creates one playlist in set order with the tracklist as its description.",
     steps: [
@@ -282,9 +283,9 @@ const SOURCES: ToolPageSource[] = [
     name: "Health Check",
     slug: "playlist-health-check",
     heading: "Check a SoundCloud playlist for blocked and unavailable tracks",
-    title: "Find Blocked and Unavailable Tracks in a SoundCloud Playlist · Health Check · Track Toolkit",
+    title: "Find Blocked Tracks in a SoundCloud Playlist · Track Toolkit",
     description:
-      "Scan a SoundCloud playlist for blocked, preview-only and unavailable tracks, see how much of it still plays, and remove the dead tracks in one step after a review.",
+      "Scan a SoundCloud playlist for blocked, preview-only and unavailable tracks, then remove the dead ones in one step. Free.",
     answer:
       "Health Check scans one of your playlists and marks every track Playable, Preview Only or Blocked. One button then removes every track that isn’t fully playable, after a review step.",
     steps: [
@@ -320,9 +321,9 @@ const SOURCES: ToolPageSource[] = [
     name: "Keyword Search",
     slug: "playlist-keyword-search",
     heading: "Remove a track or an artist from all your SoundCloud playlists",
-    title: "Remove a Track or Artist From Every SoundCloud Playlist · Keyword Search · Track Toolkit",
+    title: "Search and Remove Across SoundCloud Playlists · Track Toolkit",
     description:
-      "Search the track titles and artist names in all your SoundCloud playlists, see every playlist a match is in, then remove the matches in bulk or copy them into another playlist.",
+      "Search titles and artists across all your SoundCloud playlists, then remove the matches in bulk or copy them to another playlist.",
     answer:
       "Keyword Search looks through the track titles and artist names in your playlists and lists every playlist each match is in. Select the matches and remove them in bulk, or copy them into another playlist.",
     steps: [
@@ -357,9 +358,9 @@ const SOURCES: ToolPageSource[] = [
     name: "Repost Manager",
     slug: "repost-manager",
     heading: "Remove SoundCloud reposts in bulk",
-    title: "Remove SoundCloud Reposts in Bulk · Repost Manager · Track Toolkit",
+    title: "Remove SoundCloud Reposts in Bulk · Track Toolkit",
     description:
-      "Remove SoundCloud reposts in bulk: search and sort your reposted tracks and playlists, select many at once or keep only chosen artists, and remove the rest after a review step.",
+      "Remove SoundCloud reposts in bulk: search reposted tracks and playlists, select many or keep only chosen artists. You review first.",
     answer:
       "Repost Manager lists the tracks and playlists you have reposted, lets you search and sort them, and removes everything you select in one run.",
     steps: [
@@ -391,9 +392,9 @@ const SOURCES: ToolPageSource[] = [
     name: "Export",
     slug: "export",
     heading: "Export your SoundCloud likes, playlists, followings and reposts",
-    title: "Export SoundCloud Likes, Playlists and Followings to Text or CSV · Track Toolkit",
+    title: "Export SoundCloud Likes and Playlists to CSV · Track Toolkit",
     description:
-      "Save your SoundCloud likes, a playlist, the accounts you follow or your reposts as a text file or CSV, for DJ library matching, spreadsheets or an AI assistant.",
+      "Save your SoundCloud likes, a playlist, the accounts you follow or your reposts as text or CSV, for DJ software or a spreadsheet.",
     answer:
       "Export saves your likes, a playlist, the accounts you follow or your reposts as a text file or a CSV, for matching against a DJ library, opening in a spreadsheet or pasting into an AI assistant.",
     steps: [
@@ -427,9 +428,9 @@ const SOURCES: ToolPageSource[] = [
     name: "Playlist Cloner",
     slug: "playlist-cloner",
     heading: "Copy a SoundCloud playlist to your account",
-    title: "Copy a SoundCloud Playlist to Your Account · Playlist Cloner · Track Toolkit",
+    title: "Copy a SoundCloud Playlist to Your Account · Track Toolkit",
     description:
-      "Paste the link to a SoundCloud playlist and get your own copy of it. Playlist Cloner can also copy the public likes of someone you follow into playlists on your account.",
+      "Paste a SoundCloud playlist link and get your own copy. It can also copy the public likes of someone you follow into playlists.",
     answer:
       "Paste the link to a SoundCloud playlist and Playlist Cloner makes a copy of it on your account. It can also copy every public like of someone you follow into playlists of your own.",
     steps: [

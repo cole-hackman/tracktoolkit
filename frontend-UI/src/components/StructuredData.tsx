@@ -1,7 +1,7 @@
 // JSON-LD Structured Data for SEO
 // This component injects schema.org structured data into the page
 
-import { SITE_ORIGIN } from "@/lib/seo";
+import { SHARE_IMAGE, SITE_ORIGIN } from "@/lib/seo";
 
 export interface FAQ {
   question: string;
@@ -20,7 +20,7 @@ const ORGANIZATION = {
   // Keeps the rebrand legible to search engines: the site has years of
   // links and queries pointing at the old names.
   alternateName: ["SoundCloud Toolkit", "SC Toolkit"],
-  url: "https://tracktoolkit.com",
+  url: SITE_ORIGIN,
   logo: "https://tracktoolkit.com/brand/icon-512.png",
   description:
     "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists.",
@@ -35,6 +35,8 @@ export function StructuredData({ faqs = [] }: StructuredDataProps) {
   const softwareApplicationSchema = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
+    "@id": `${SITE_ORIGIN}/#app`,
+    publisher: { "@id": ORGANIZATION["@id"] },
     name: "Track Toolkit",
     alternateName: ["SoundCloud Toolkit", "SC Toolkit"],
     applicationCategory: "MusicApplication",
@@ -68,6 +70,8 @@ export function StructuredData({ faqs = [] }: StructuredDataProps) {
   const webSiteSchema = {
     "@context": "https://schema.org",
     "@type": "WebSite",
+    "@id": `${SITE_ORIGIN}/#website`,
+    publisher: { "@id": ORGANIZATION["@id"] },
     name: "Track Toolkit",
     alternateName: ["SoundCloud Toolkit", "SC Toolkit"],
     url: "https://tracktoolkit.com",
@@ -166,7 +170,9 @@ export function ArticleStructuredData({
     description,
     datePublished,
     dateModified,
-    mainEntityOfPage: `${SITE_ORIGIN}${path}`,
+    // A typed node, not a bare URL: the audit read that as an undeclared @id.
+    mainEntityOfPage: { "@type": "WebPage", "@id": `${SITE_ORIGIN}${path}` },
+    image: `${SITE_ORIGIN}${SHARE_IMAGE.url}`,
     author: ORGANIZATION,
     publisher: { "@id": ORGANIZATION["@id"] },
   };

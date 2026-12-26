@@ -8,7 +8,7 @@ import { getTokenContext, countScCall, recordScCall, countScRetry } from './toke
 import { runInTokenLane, clearTokenLanes } from './token-lane.js';
 import { invalidateCachedAuth } from './auth-cache.js';
 import { sleep } from './pacing.js';
-import { isAllowedDownloadUrl, isAllowedDownloadRedirectTarget, isAllowedStreamUrl } from './download-utils.js';
+import { isAllowedDownloadUrl, isAllowedStreamTarget, isAllowedStreamUrl } from './download-utils.js';
 import { cursorEndpoint } from './sc-cursor.js';
 import { extractSecretToken, redactSecretToken } from './secret-link.js';
 
@@ -109,6 +109,21 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = SC_FETCH_T
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * SoundCloud's CDN can answer an API call with a browser challenge: HTTP 202,
+ * an empty body and `x-amzn-waf-action` (soundcloud/api#542). It counts as
+ * `ok`, so an unlike would be reported as done and a crawl would end early as
+ * if it were whole. The request never reached the API, so it is a 503 here.
+ */
+function throwIfWafChallenge(response, endpoint, method = 'GET') {
+  if (!response.headers?.get?.('x-amzn-waf-action')) return;
+  throw Object.assign(new Error('API request failed: 503'), {
+    status: 503,
+    endpoint,
+    method: String(method).toUpperCase(),
+  });
 }
 
 /** Gateway-class statuses worth ONE retry, on reads only. */
@@ -1018,6 +1033,8 @@ class SoundCloudClient {
       }
     });
 
+    throwIfWafChallenge(response, logEndpoint, fetchOptions.method);
+
     // Handle 401 - token expired, try to refresh
     if (response.status === 401) {
       try {
@@ -1217,6 +1234,8 @@ class SoundCloudClient {
           'Accept': 'application/json'
         }
       }, { deadlineAt });
+
+      throwIfWafChallenge(res, endpoint);
 
       if (res.status === 401) {
         // Bounded: this `continue` retries the same URL without consuming a
@@ -1747,8 +1766,8 @@ class SoundCloudClient {
    * mp3, then HLS aac, then the 30-second preview — and, when SoundCloud hands
    * back an api.soundcloud.com link rather than a CDN one, follows that one
    * authenticated redirect to the CDN. The token is only ever sent to
-   * api.soundcloud.com (isAllowedStreamUrl), and only a CDN host on the
-   * download redirect allowlist is returned. The response shape is from
+   * api.soundcloud.com (isAllowedStreamUrl), and only a host on the
+   * stream allowlist (isAllowedStreamTarget) is returned. The response shape is from
    * SoundCloud's spec and has not been seen live yet, so every step fails
    * closed with a `code` the route maps.
    *
@@ -1762,14 +1781,14 @@ class SoundCloudClient {
       err.code = 'NO_STREAM';
       throw err;
     }
-    if (isAllowedDownloadRedirectTarget(pick.url)) return pick;
+    if (isAllowedStreamTarget(pick.url)) return pick;
     if (!isAllowedStreamUrl(pick.url)) {
       const err = new Error('Unexpected stream host');
       err.code = 'STREAM_HOST';
       throw err;
     }
     const location = await this._resolveStreamRedirect(accessToken, refreshToken, pick.url);
-    if (!isAllowedDownloadRedirectTarget(location)) {
+    if (!isAllowedStreamTarget(location)) {
       const err = new Error('Unexpected stream redirect');
       err.code = 'STREAM_HOST';
       throw err;

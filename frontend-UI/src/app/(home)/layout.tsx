@@ -9,7 +9,7 @@ export const metadata: Metadata = pageMetadata({
   path: "/",
   title: "Track Toolkit – Organize, Merge & Clean SoundCloud Playlists",
   description:
-    "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists. Remove duplicates, manage tracks, and build better playlists faster.",
+    "Merge SoundCloud playlists past 500 tracks, remove duplicates, bulk unlike tracks and see who doesn’t follow you back. Free.",
 });
 
 export default function HomeLayout({

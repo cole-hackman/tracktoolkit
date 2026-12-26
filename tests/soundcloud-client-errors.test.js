@@ -105,3 +105,27 @@ describe('paginate', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a CDN browser challenge (202, empty body)', () => {
+  const challenge = () => new Response('', { status: 202, headers: { 'x-amzn-waf-action': 'challenge' } });
+
+  test('is not taken for a finished write, and is not sent again', async () => {
+    fetch.mockResolvedValue(challenge());
+    const err = await soundcloudClient.unlikeTrack('a', 'r', 5).catch((e) => e);
+    expect(err.status).toBe(503);
+    expect(err.method).toBe('DELETE');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not end a crawl as if the list were whole', async () => {
+    fetch
+      .mockResolvedValueOnce(res(200, { collection: [{ id: 1 }], next_href: 'https://api.soundcloud.com/me/likes/tracks?cursor=2' }))
+      .mockResolvedValueOnce(challenge());
+    await expect(soundcloudClient.paginate('/me/likes/tracks', 'a', 'r')).rejects.toMatchObject({ status: 503 });
+  });
+
+  test('a plain empty 202 is still accepted', async () => {
+    fetch.mockResolvedValueOnce(res(202));
+    await expect(soundcloudClient.unlikeTrack('a', 'r', 5)).resolves.toBeNull();
+  });
+});

@@ -5,6 +5,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Breadcrumbs } from "@/components/public/Breadcrumbs";
 import { ConnectButton } from "@/components/public/ConnectButton";
 import { FaqList } from "@/components/public/FaqItems";
+import { HealthCheckExample } from "@/components/public/HealthCheckExample";
 import { PublicShell } from "@/components/public/PublicShell";
 import { toolPageForHref, type ToolPage as ToolPageData } from "@/lib/tool-pages";
 
@@ -58,9 +59,12 @@ export function ToolPage({ page }: { page: ToolPageData }) {
             unoptimized
             // The largest element on the page: preload it, never lazy-load.
             priority
+            fetchPriority="high"
           />
         </figure>
       )}
+
+      {page.href === "/playlist-health-check" && <HealthCheckExample />}
 
       <div className="mt-10 space-y-6">
         <Panel title="How it works">
@@ -112,7 +116,7 @@ export function ToolPage({ page }: { page: ToolPageData }) {
                   <span className="text-sm font-semibold text-foreground">{target.name}</span>
                   <span className="mt-1 text-sm text-muted-foreground">{target.heading}</span>
                   <span className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary-text">
-                    Read more
+                    About {target.name}
                     <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </Link>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { GuidePage, guideMetadataInput } from "@/components/public/GuidePage";
+import { PlaylistSplitExample } from "@/components/public/PlaylistSplitExample";
 import { guideBySlug } from "@/lib/guides";
 import { pageMetadata } from "@/lib/seo";
 
@@ -39,6 +40,7 @@ export default function Page() {
           playlist and splits the same way.
         </li>
       </ul>
+      <PlaylistSplitExample />
 
       <h2>Adding to a playlist you already have</h2>
       <p>

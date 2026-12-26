@@ -26,7 +26,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "Track Toolkit – Organize, Merge & Clean SoundCloud Playlists",
   description:
-    "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists. Remove duplicates, manage tracks, and build better playlists faster.",
+    "Merge SoundCloud playlists past 500 tracks, remove duplicates, bulk unlike tracks and see who doesn’t follow you back. Free.",
   keywords: [
     "Track Toolkit",
     "SoundCloud",
@@ -62,7 +62,7 @@ export const metadata: Metadata = {
     siteName: "Track Toolkit",
     title: "Track Toolkit – Organize, Merge & Clean SoundCloud Playlists",
     description:
-      "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists. Remove duplicates, manage tracks, and build better playlists faster.",
+      "Merge SoundCloud playlists past 500 tracks, remove duplicates, bulk unlike tracks and see who doesn’t follow you back. Free.",
     images: [
       {
         url: "/brand/og-image.png",
@@ -76,7 +76,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Track Toolkit – Organize, Merge & Clean SoundCloud Playlists",
     description:
-      "Track Toolkit helps SoundCloud power users organize, merge, and clean playlists. Remove duplicates, manage tracks, and build better playlists faster.",
+      "Merge SoundCloud playlists past 500 tracks, remove duplicates, bulk unlike tracks and see who doesn’t follow you back. Free.",
     images: ["/brand/og-image.png"],
   },
   // Brand assets live under /brand and are generated from
