@@ -38,6 +38,10 @@ const KNOWN_ISSUES: string[] = [
     "sit below the 3:1 minimum for non-text contrast. Each one is decorative " +
     "and repeats a heading or a number printed right beside it, so nothing is " +
     "available only from the icon.",
+  "On the home page in light mode, the last letters of the headline " +
+    "(“Toolkit”) dip slightly below the 3:1 minimum for large text where a " +
+    "square of the animated background sits behind them. That background has " +
+    "no pause button; it stays still if your device is set to reduce motion.",
 ];
 
 /**

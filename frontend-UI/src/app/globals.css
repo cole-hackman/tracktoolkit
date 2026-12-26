@@ -290,8 +290,9 @@ textarea:focus-visible {
 }
 
 /* Light mode stops are darkened so every one of them clears 3:1 against
-   --background at the large display sizes this gradient is used for. The
-   original (brighter) stops stay in dark mode, where they already pass. */
+   --background at the large display sizes this gradient is used for. (Over
+   a cell of the landing grid the last stop is 2.78:1; the accessibility
+   page lists it.) The original (brighter) stops stay in dark mode, where they already pass. */
 .text-gradient {
   background-image: linear-gradient(
     120deg,
