@@ -1,0 +1,140 @@
+// Visits to the public pages, from the App Service HTTP logs. Read-only.
+// Fills the traffic rows of baseline.md. Not yet run against any workspace.
+//
+// Workspace: tracktoolkit-logs (infra/main.bicep), table AppServiceHTTPLogs.
+// Columns used, from Microsoft's table reference (read 2026-12-24):
+//   https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/appservicehttplogs
+//   TimeGenerated (datetime), CsHost, CsMethod, CsUriStem, CsUriQuery,
+//   ScStatus (int), Referer (one r), UserAgent. The client address is CIp.
+//
+// How far back: infra/main.bicep sets workspace retention to 30 days, and the
+// workspace may hold up to 31. The `coverage` query says what is really there.
+// Older requests are gone, so export once a week to keep a history.
+// (The 3 days under `httpLogs` in the Bicep file is the file-system copy on
+// the web app, not this table.)
+//
+// Privacy: no query returns CIp, UserAgent, Cookie, CsUsername or a whole
+// query string. UserAgent is only used to drop bots. Keep it that way.
+//
+// What these counts cannot see:
+//   * People. They are requests, so one person loading a page twice is two.
+//   * Moving between pages inside the app: the browser fetches page data, not
+//     the page, so only full page loads are counted.
+//   * The referring page within this site: the site sends
+//     `Referrer-Policy: no-referrer`, so a click from one of our pages to
+//     another, or to Connect, arrives with no Referer.
+//   * Bots that send a browser's user agent.
+//   * Most referring paths: other sites normally send only their host.
+//     A link in a SoundCloud description arrives as soundcloud.com, gate.sc
+//     or nothing.
+//
+// In the portal, put the cursor in a block and run it. From a shell, see the
+// commands in baseline.md. Each block stands alone and has no blank line.
+
+// name: coverage
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| summarize first_record = min(TimeGenerated), last_record = max(TimeGenerated), requests = count(), days_with_records = dcount(bin(TimeGenerated, 1d))
+
+// name: requests-per-path-per-day
+let public_paths = dynamic([
+  "/", "/about/", "/faq/", "/login/", "/privacy/", "/terms/", "/accessibility/", "/tools/", "/guides/",
+  "/tools/combine-playlists/", "/tools/likes-to-playlist/", "/tools/like-manager/", "/tools/following-manager/",
+  "/tools/set-to-playlist/", "/tools/playlist-health-check/", "/tools/playlist-keyword-search/",
+  "/tools/repost-manager/", "/tools/export/", "/tools/playlist-cloner/",
+  "/guides/soundcloud-500-track-playlist-limit/", "/guides/remove-unavailable-tracks-from-soundcloud-playlists/",
+  "/guides/1001tracklists-to-soundcloud-playlist/", "/guides/export-soundcloud-likes/"]);
+let bots = @"(?i)bot|crawl|spider|slurp|preview|monitor|uptime|healthcheck|alwayson|pingdom|headless|lighthouse|scan|curl|wget|python|go-http|java/|okhttp|axios|node-fetch|libwww|scrapy|facebookexternalhit|embedly";
+let own_hosts = dynamic(["tracktoolkit.com", "www.tracktoolkit.com", "soundcloudtoolkit.com", "www.soundcloudtoolkit.com", "api.soundcloudtoolkit.com"]);
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| where CsMethod == "GET" and ScStatus in (200, 304) and CsHost in~ ("tracktoolkit.com", "www.tracktoolkit.com")
+| where CsUriStem in (public_paths)
+| where isnotempty(UserAgent) and not(UserAgent matches regex bots)
+| extend referrer_host = tolower(tostring(parse_url(Referer).Host))
+| extend referrer_host = case(isempty(referrer_host), "(none)", referrer_host in (own_hosts), "(own site)", referrer_host)
+| summarize requests = count() by day = startofday(TimeGenerated), path = CsUriStem, referrer_host
+| order by day asc, path asc, requests desc
+
+// name: requests-by-referrer-host
+let public_paths = dynamic([
+  "/", "/about/", "/faq/", "/login/", "/privacy/", "/terms/", "/accessibility/", "/tools/", "/guides/",
+  "/tools/combine-playlists/", "/tools/likes-to-playlist/", "/tools/like-manager/", "/tools/following-manager/",
+  "/tools/set-to-playlist/", "/tools/playlist-health-check/", "/tools/playlist-keyword-search/",
+  "/tools/repost-manager/", "/tools/export/", "/tools/playlist-cloner/",
+  "/guides/soundcloud-500-track-playlist-limit/", "/guides/remove-unavailable-tracks-from-soundcloud-playlists/",
+  "/guides/1001tracklists-to-soundcloud-playlist/", "/guides/export-soundcloud-likes/"]);
+let bots = @"(?i)bot|crawl|spider|slurp|preview|monitor|uptime|healthcheck|alwayson|pingdom|headless|lighthouse|scan|curl|wget|python|go-http|java/|okhttp|axios|node-fetch|libwww|scrapy|facebookexternalhit|embedly";
+let own_hosts = dynamic(["tracktoolkit.com", "www.tracktoolkit.com", "soundcloudtoolkit.com", "www.soundcloudtoolkit.com", "api.soundcloudtoolkit.com"]);
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| where CsMethod == "GET" and ScStatus in (200, 304) and CsHost in~ ("tracktoolkit.com", "www.tracktoolkit.com")
+| where CsUriStem in (public_paths)
+| where isnotempty(UserAgent) and not(UserAgent matches regex bots)
+| extend referrer_host = tolower(tostring(parse_url(Referer).Host))
+| extend referrer_host = case(isempty(referrer_host), "(none)", referrer_host in (own_hosts), "(own site)", referrer_host)
+| summarize requests = count(), paths = dcount(CsUriStem) by referrer_host
+| order by requests desc
+
+// name: visits-by-source-label
+// The labels of metrics.md, applied to page loads (not to accounts).
+let public_paths = dynamic([
+  "/", "/about/", "/faq/", "/login/", "/privacy/", "/terms/", "/accessibility/", "/tools/", "/guides/",
+  "/tools/combine-playlists/", "/tools/likes-to-playlist/", "/tools/like-manager/", "/tools/following-manager/",
+  "/tools/set-to-playlist/", "/tools/playlist-health-check/", "/tools/playlist-keyword-search/",
+  "/tools/repost-manager/", "/tools/export/", "/tools/playlist-cloner/",
+  "/guides/soundcloud-500-track-playlist-limit/", "/guides/remove-unavailable-tracks-from-soundcloud-playlists/",
+  "/guides/1001tracklists-to-soundcloud-playlist/", "/guides/export-soundcloud-likes/"]);
+let bots = @"(?i)bot|crawl|spider|slurp|preview|monitor|uptime|healthcheck|alwayson|pingdom|headless|lighthouse|scan|curl|wget|python|go-http|java/|okhttp|axios|node-fetch|libwww|scrapy|facebookexternalhit|embedly";
+let own_hosts = dynamic(["tracktoolkit.com", "www.tracktoolkit.com", "soundcloudtoolkit.com", "www.soundcloudtoolkit.com", "api.soundcloudtoolkit.com"]);
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| where CsMethod == "GET" and ScStatus in (200, 304) and CsHost in~ ("tracktoolkit.com", "www.tracktoolkit.com")
+| where CsUriStem in (public_paths)
+| where isnotempty(UserAgent) and not(UserAgent matches regex bots)
+| extend referrer_host = tolower(tostring(parse_url(Referer).Host))
+| extend ref_tag = extract(@"(?:^|[?&])ref=([a-z0-9_-]{1,40})(?:&|$)", 1, tolower(CsUriQuery))
+| extend source = case(
+    ref_tag startswith "forum", "forum tag",
+    ref_tag == "playlist", "playlist footer",
+    referrer_host in (own_hosts), "own site (not a source)",
+    referrer_host matches regex @"^(mail|docs|drive|sites|meet|accounts)\.", "unknown",
+    referrer_host matches regex @"(^|\.)(google\.[a-z.]{2,6}|bing\.com|duckduckgo\.com|search\.yahoo\.com|ecosia\.org|search\.brave\.com|yandex\.[a-z.]{2,6}|startpage\.com)$", "search",
+    referrer_host in ("soundcloud.com", "m.soundcloud.com", "gate.sc", "exit.sc"), "unknown",
+    isnotempty(referrer_host) or isnotempty(ref_tag), "unknown",
+    "direct")
+| summarize requests = count() by week = startofweek(TimeGenerated), source
+| order by week asc, requests desc
+
+// name: ref-tags
+// Which ?ref= tags arrive. Only the tag is read from the query string.
+let bots = @"(?i)bot|crawl|spider|slurp|preview|monitor|uptime|healthcheck|alwayson|pingdom|headless|lighthouse|scan|curl|wget|python|go-http|java/|okhttp|axios|node-fetch|libwww|scrapy|facebookexternalhit|embedly";
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| where CsMethod == "GET" and ScStatus in (200, 304) and CsHost in~ ("tracktoolkit.com", "www.tracktoolkit.com")
+| where isnotempty(UserAgent) and not(UserAgent matches regex bots)
+| extend ref_tag = extract(@"(?:^|[?&])ref=([a-z0-9_-]{1,40})(?:&|$)", 1, tolower(CsUriQuery))
+| where isnotempty(ref_tag)
+| summarize requests = count() by ref_tag, path = CsUriStem
+| order by requests desc
+
+// name: sign-in-starts-per-day
+// Presses of a Connect button (GET /api/auth/login, answered with a redirect
+// to SoundCloud), the step between a visit and an account. Includes people
+// who already have an account, and abandoned attempts.
+let bots = @"(?i)bot|crawl|spider|slurp|preview|monitor|uptime|healthcheck|alwayson|pingdom|headless|lighthouse|scan|curl|wget|python|go-http|java/|okhttp|axios|node-fetch|libwww|scrapy|facebookexternalhit|embedly";
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| where CsMethod == "GET" and CsUriStem in ("/api/auth/login", "/api/auth/callback") and ScStatus == 302
+| where isnotempty(UserAgent) and not(UserAgent matches regex bots)
+| summarize sign_in_starts = countif(CsUriStem == "/api/auth/login"), callbacks = countif(CsUriStem == "/api/auth/callback") by day = startofday(TimeGenerated)
+| order by day asc
+
+// name: old-domain-requests-per-day
+// Requests still arriving on the old names (answered with a redirect).
+AppServiceHTTPLogs
+| where TimeGenerated > ago(90d)
+| where CsHost has "soundcloudtoolkit.com"
+| extend referrer_host = tolower(tostring(parse_url(Referer).Host))
+| summarize requests = count() by day = startofday(TimeGenerated), referrer_host
+| order by day asc, requests desc
