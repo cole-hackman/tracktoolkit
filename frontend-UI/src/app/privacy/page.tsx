@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SupportLink } from "@/components/SupportLink";
+import { SiteFooter } from "@/components/public/SiteFooter";
 
 /**
  * The single source of truth for this page's date, in ISO form.
@@ -184,6 +185,7 @@ const PROCESSORS: { service: string; processes: string; where: string }[] = [
 
 export default function PrivacyPage() {
   return (
+    <>
     <main
       id="main-content"
       tabIndex={-1}
@@ -499,5 +501,7 @@ export default function PrivacyPage() {
         </article>
       </div>
     </main>
+    <SiteFooter />
+    </>
   );
 }

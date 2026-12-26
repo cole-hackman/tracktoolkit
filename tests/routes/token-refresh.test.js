@@ -48,6 +48,11 @@ const prismaMock = {
   token: { update: tokenUpdate, updateMany: tokenUpdateMany, deleteMany: tokenDeleteMany, findUnique: tokenFindUnique },
 };
 prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
+
+// The save-retry delays are real time the tests need not sit through.
+const realPacing = await import('../../server/lib/pacing.js');
+const sleep = jest.fn(async () => {});
+jest.unstable_mockModule('../../server/lib/pacing.js', () => ({ ...realPacing, sleep }));
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 // account-lifecycle drops the durable library tier on disconnect; that tier is
 // not what this suite is about, and it would otherwise try to reach Postgres.
@@ -115,6 +120,7 @@ beforeEach(() => {
   // mockImplementationOnce must not leak an unconsumed one into the next.
   tokenUpdate.mockReset();
   tokenUpdate.mockImplementation(writeTokenRow);
+  sleep.mockClear();
   tokenDeleteMany.mockClear();
   tokenFindUnique.mockClear();
   userUpdate.mockClear();
@@ -603,6 +609,12 @@ describe('a failed save of a rotated pair is not a revocation', () => {
     // was torn down, and the row still holds the spent token.
     expect(first.status).toBe(500);
     expect(tokenUpdate.mock.calls.length).toBeGreaterThan(1);   // it retried
+    // A request is held open across the retries, so their waits stay short.
+    // (These tests used to sit through them, which bounded them by accident.)
+    const waits = sleep.mock.calls.map(([ms]) => ms);
+    expect(waits).toHaveLength(tokenUpdate.mock.calls.length - 1);
+    expect(waits.every((ms) => ms > 0)).toBe(true);
+    expect(waits.reduce((total, ms) => total + ms, 0)).toBeLessThan(1000);
     expect(decrypt(storedTokenRow.refresh, KEY)).toBe('good-refresh');
     expect(tokenDeleteMany).not.toHaveBeenCalled();
     expect(userUpdate).not.toHaveBeenCalled();

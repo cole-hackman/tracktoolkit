@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SupportLink } from "@/components/SupportLink";
+import { SiteFooter } from "@/components/public/SiteFooter";
 
 const LAST_REVIEWED = "2026-09-22";
 
@@ -37,6 +38,10 @@ const KNOWN_ISSUES: string[] = [
     "sit below the 3:1 minimum for non-text contrast. Each one is decorative " +
     "and repeats a heading or a number printed right beside it, so nothing is " +
     "available only from the icon.",
+  "On the home page in light mode, the last letters of the headline " +
+    "(“Toolkit”) dip slightly below the 3:1 minimum for large text where a " +
+    "square of the animated background sits behind them. That background has " +
+    "no pause button; it stays still if your device is set to reduce motion.",
 ];
 
 /**
@@ -53,6 +58,7 @@ const MANUAL_TESTING: string[] = [];
 
 export default function AccessibilityPage() {
   return (
+    <>
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-background text-foreground focus:outline-none">
       <div className="max-w-4xl mx-auto px-6 py-10 md:py-16">
         <article className="rounded-xl border border-border bg-surface p-8 shadow-elevation-1 md:p-12 dark:glass-card">
@@ -180,5 +186,7 @@ export default function AccessibilityPage() {
         </article>
       </div>
     </main>
+    <SiteFooter />
+    </>
   );
 }

@@ -33,7 +33,7 @@ const PAGE_DATES: Record<string, { lastmod: string; fingerprint: string }> = {
   "/faq/": { lastmod: "2026-12-22", fingerprint: "fd43991861bcc3b6" },
   "/privacy/": { lastmod: "2026-12-22", fingerprint: "65fa74561ef39ebc" },
   "/terms/": { lastmod: "2026-09-23", fingerprint: "0950162287a8a89a" },
-  "/accessibility/": { lastmod: "2026-10-07", fingerprint: "2b6bbab743df9c81" },
+  "/accessibility/": { lastmod: "2026-12-25", fingerprint: "9e864c47e3c6f6c5" },
   "/tools/": { lastmod: "2026-12-22", fingerprint: "49b5c92de3142634" },
   "/tools/combine-playlists/": { lastmod: "2026-12-09", fingerprint: "bb590cc5f5ce1af4" },
   "/tools/likes-to-playlist/": { lastmod: "2026-12-09", fingerprint: "eaddece7a0ba9b24" },
