@@ -12,6 +12,8 @@ interface FlickeringGridProps {
   height?: number;
   className?: string;
   maxOpacity?: number;
+  /** Redraws per second. Each redraw re-rolls cells, so this sets how lively it looks. */
+  fps?: number;
 }
 
 export function FlickeringGrid({
@@ -23,6 +25,7 @@ export function FlickeringGrid({
   height,
   className,
   maxOpacity = 0.15,
+  fps = 20,
 }: FlickeringGridProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -86,28 +89,50 @@ export function FlickeringGrid({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const w = width ?? container.offsetWidth;
-    const h = height ?? container.offsetHeight;
+    let grid: ReturnType<typeof setupCanvas> | null = null;
+    const paint = () => {
+      if (grid) draw(grid.ctx, grid.cols, grid.rows, grid.opacities, grid.w, grid.h);
+    };
 
-    if (w === 0 || h === 0) return;
+    // Size the canvas to its container, now and whenever that changes: a
+    // rotated phone, a resized window, text that wraps and makes it taller.
+    const fit = () => {
+      const w = width ?? container.offsetWidth;
+      const h = height ?? container.offsetHeight;
+      if (w === 0 || h === 0) {
+        grid = null;
+        return;
+      }
+      if (grid && grid.w === w && grid.h === h) return;
+      grid = setupCanvas(canvas, w, h);
+      paint(); // sizing a canvas clears it
+    };
+    fit();
+    const resizeObserver = new ResizeObserver(fit);
+    resizeObserver.observe(container);
 
-    const { ctx, cols, rows, opacities } = setupCanvas(canvas, w, h);
-
-    // Respect reduced-motion: paint one static frame, don't animate.
+    // Respect reduced-motion: the frame painted above stays, nothing animates.
+    // The same for a rate of zero.
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-    if (reduceMotion) {
-      draw(ctx, cols, rows, opacities, w, h);
-      return;
+    if (reduceMotion || !(fps > 0)) {
+      return () => resizeObserver.disconnect();
     }
 
     // Every frame repaints every cell, so run only while someone can see it.
     let rafId: number | null = null;
     let onScreen = false;
-    const loop = () => {
-      draw(ctx, cols, rows, opacities, w, h);
+    let lastDraw = 0;
+    // A screen refreshes 60 or 120 times a second; the grid need not. The
+    // millisecond of slack keeps a frame that arrives a hair early.
+    const frameMs = 1000 / fps - 1;
+    const loop = (now: number) => {
+      if (now - lastDraw >= frameMs) {
+        paint();
+        lastDraw = now;
+      }
       rafId = requestAnimationFrame(loop);
     };
     const update = () => {
@@ -129,11 +154,12 @@ export function FlickeringGrid({
     document.addEventListener("visibilitychange", update);
 
     return () => {
+      resizeObserver.disconnect();
       observer.disconnect();
       document.removeEventListener("visibilitychange", update);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [width, height, setupCanvas, draw]);
+  }, [width, height, fps, setupCanvas, draw]);
 
   return (
     <div ref={containerRef} className={cn("h-full w-full", className)}>
