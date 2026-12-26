@@ -72,6 +72,11 @@ for (const path of PUBLIC_PAGES) {
 
     const [title] = html.match(/<title>([^<]*)<\/title>/)?.slice(1) ?? [];
     expect(metaContent(html, "property", "og:title")).toEqual([title]);
+    // Longer ones are cut in the results page (about 580px and 920px there).
+    const shown = (text: string) => text.replace(/&[a-z]+;|&#\w+;/g, "&").length;
+    expect(shown(title), title).toBeLessThanOrEqual(62);
+    const [description] = metaContent(html, "name", "description");
+    expect(shown(description), description).toBeLessThanOrEqual(132);
   });
 }
 
@@ -159,6 +164,17 @@ for (const path of [...TOOL_PAGES, ...GUIDE_PAGES]) {
     // No FAQPage outside /faq/, and no ratings anywhere.
     expect(html).not.toContain('"FAQPage"');
     expect(html).not.toContain("aggregateRating");
+  });
+}
+
+for (const path of ["/about/", "/faq/", "/privacy/", "/terms/", "/accessibility/"]) {
+  test(`${path} has a BreadcrumbList from Home to itself`, async ({ request }) => {
+    const lists = jsonLd(await (await request.get(path)).text()).filter(
+      (data) => data["@type"] === "BreadcrumbList",
+    );
+    expect(lists).toHaveLength(1);
+    const items = lists[0].itemListElement as Array<{ item: string }>;
+    expect(items.map((i) => i.item)).toEqual([`${ORIGIN}/`, `${ORIGIN}${path}`]);
   });
 }
 

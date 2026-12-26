@@ -58,6 +58,7 @@ export function ToolPage({ page }: { page: ToolPageData }) {
             unoptimized
             // The largest element on the page: preload it, never lazy-load.
             priority
+            fetchPriority="high"
           />
         </figure>
       )}
@@ -112,7 +113,7 @@ export function ToolPage({ page }: { page: ToolPageData }) {
                   <span className="text-sm font-semibold text-foreground">{target.name}</span>
                   <span className="mt-1 text-sm text-muted-foreground">{target.heading}</span>
                   <span className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary-text">
-                    Read more
+                    About {target.name}
                     <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </Link>

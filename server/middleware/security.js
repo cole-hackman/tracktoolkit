@@ -81,6 +81,9 @@ const sortLikesHeaders = buildHelmet({
   mediaSrc: SORT_LIKES_MEDIA_SRC,
 });
 
+/** Browser features no page uses, off for us and for anything we frame. */
+const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+
 /** True for the Sort Likes document (`/sort-likes`, `/sort-likes/`, …). */
 export function isSortLikesPagePath(path) {
   return path === '/sort-likes' || path.startsWith('/sort-likes/');
@@ -98,6 +101,7 @@ export function isAdminPagePath(path) {
  * so widening it here cannot affect any other page.
  */
 export const securityHeaders = (req, res, next) => {
+  res.setHeader('Permissions-Policy', PERMISSIONS_POLICY);
   if (isAdminPagePath(req.path)) return adminHeaders(req, res, next);
   if (isSortLikesPagePath(req.path)) return sortLikesHeaders(req, res, next);
   return defaultHeaders(req, res, next);
