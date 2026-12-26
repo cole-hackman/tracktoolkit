@@ -53,8 +53,8 @@ beforeEach(() => {
 });
 
 // The bulk-like route sleeps 150ms between tracks (real timers, deliberately
-// not faked). Under a full parallel suite run those sleeps can slip well past
-// Jest's 5s default, so every test here gets explicit headroom.
+// not faked). Under a full parallel suite run those sleeps can slip a long
+// way, so every test here gets explicit headroom.
 describe('bulk-like reports per-item outcomes instead of silently succeeding', () => {
   test('a partial failure is visible in the response AND in the operation log', async () => {
     likeTrack

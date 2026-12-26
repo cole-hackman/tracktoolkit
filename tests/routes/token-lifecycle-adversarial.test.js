@@ -56,6 +56,15 @@ const prismaMock = {
   growthAction: { create: jest.fn().mockResolvedValue({}) },
 };
 prismaMock.$retryingTransaction = transactionOver(() => prismaMock);
+
+// Skip the real save-retry and batch delays. Still one event-loop turn per
+// sleep, so the retries do not collapse into a single run of microtasks.
+const realPacing = await import('../../server/lib/pacing.js');
+jest.unstable_mockModule('../../server/lib/pacing.js', () => ({
+  ...realPacing,
+  sleep: () => new Promise((resolve) => setImmediate(resolve)),
+}));
+
 jest.unstable_mockModule('../../server/lib/prisma.js', () => ({ default: prismaMock }));
 jest.unstable_mockModule('../../server/lib/snapshot-cache.js', () => ({
   dropSnapshots: jest.fn().mockResolvedValue(undefined),
@@ -167,6 +176,8 @@ beforeEach(() => {
   clockSpy = null;
   global.fetch = jest.fn();
 });
+
+afterEach(() => { jest.useRealTimers(); });
 
 afterAll(() => {
   clockSpy?.mockRestore();
@@ -412,6 +423,7 @@ describe('scRequest shouldAbort', () => {
 
     let settledResolve;
     const settled = new Promise((r) => { settledResolve = r; });
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'Date'] });
     const job = startEngagementJob(new GrowthEngine(soundcloudClient), {
       prisma: prismaMock,
       userId: 'user-like',
@@ -428,11 +440,12 @@ describe('scRequest shouldAbort', () => {
     await like429;
     expect(cancelEngagementJob('user-like')).toBe(true);
     cancelled = true;
+    await jest.advanceTimersByTimeAsync(1_000);      // the Retry-After
     await settled;
 
     expect(job.status).toBe('cancelled');
     expect(job.followed).toBe(1);
     expect(job.liked).toBe(0);
     expect(posts.filter((p) => p.afterCancel)).toEqual([]);
-  }, 15_000);
+  });
 });
