@@ -204,7 +204,7 @@ const SOURCES: ToolPageSource[] = [
     steps: [
       "Connect with SoundCloud and open Following Manager.",
       "When your followers have loaded, switch the filter to Not Following Back.",
-      "Search, or sort by A → Z, Most Followers, Most Tracks, Most Reposts or Recently Active, and select the accounts to unfollow.",
+      "Search, or sort by A → Z, Most Followers, Most Tracks or Most Reposts, and select the accounts to unfollow.",
       "Choose Unfollow Selected, check the list in the review step and confirm.",
     ],
     limits: [

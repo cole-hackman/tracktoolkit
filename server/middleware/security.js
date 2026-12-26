@@ -2,6 +2,7 @@ import { types } from 'node:util';
 import helmet from 'helmet';
 import logger from '../lib/logger.js';
 import { safeError } from '../lib/safe-error.js';
+import { AAC_STREAM_HOST } from '../lib/download-utils.js';
 
 /**
  * Content-Security-Policy directives shared by every page.
@@ -67,14 +68,16 @@ const adminHeaders = buildHelmet({ ...cspDirectives, frameSrc: [ADMIN_FRAME_SRC]
  *    (the download redirect allowlist), plus `blob:` because HLS through
  *    Media Source Extensions plays from a blob URL. The HLS manifest and
  *    segments are fetched under `connect-src`, which already lists both CDNs.
+ *    AAC streams come from a third SoundCloud host, added to both here.
  * The waveform is SoundCloud's JSON from wave.sndcdn.com (CORS `*`), also
  * under the existing `connect-src`. Scripts are untouched: no third-party
  * script is loaded, the widget is driven by postMessage.
  */
-export const SORT_LIKES_MEDIA_SRC = ["'self'", 'https://*.sndcdn.com', 'https://*.cloudfront.net', 'blob:'];
+export const SORT_LIKES_MEDIA_SRC = ["'self'", 'https://*.sndcdn.com', 'https://*.cloudfront.net', `https://${AAC_STREAM_HOST}`, 'blob:'];
 const sortLikesHeaders = buildHelmet({
   ...cspDirectives,
   frameSrc: [ADMIN_FRAME_SRC],
+  connectSrc: [...cspDirectives.connectSrc, `https://${AAC_STREAM_HOST}`],
   mediaSrc: SORT_LIKES_MEDIA_SRC,
 });
 

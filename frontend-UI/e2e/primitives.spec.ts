@@ -244,7 +244,6 @@ test.describe("SelectableRow", () => {
                 followers_count: 1234,
                 track_count: 56,
                 permalink_url: "https://soundcloud.com/x",
-                last_modified: "2026-01-01T00:00:00.000Z",
               },
             ],
             next_href: null,

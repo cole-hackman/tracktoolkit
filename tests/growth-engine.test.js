@@ -82,6 +82,24 @@ describe('GrowthEngine', () => {
       expect(noAffinity.signals.genreAffinity).toBe(0);
     });
 
+    test('reads the 1970 placeholder as no date, and the latest upload as activity', () => {
+      const user = {
+        id: 105,
+        username: 'placeholder',
+        followers_count: 100,
+        followings_count: 100,
+        track_count: 5,
+      };
+      const dummy = { ...user, last_modified: '1970/01/01 00:00:00 +0000' };
+      const recent = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+
+      expect(growthEngine.scoreCandidate(dummy, 1, 2, false, 1)).toEqual(growthEngine.scoreCandidate(user, 1, 2, false, 1));
+      expect(growthEngine.scoreCandidate(dummy, 1, 2, false, 1).signals.evidence.hasActivityEvidence).toBe(false);
+      const active = growthEngine.scoreCandidate(dummy, 1, 2, false, 1, recent);
+      expect(active.signals.evidence.hasActivityEvidence).toBe(true);
+      expect(active.score).toBeGreaterThan(growthEngine.scoreCandidate(dummy, 1, 2, false, 1).score);
+    });
+
     test('marks an otherwise mid-range score as limited when SoundCloud omits scene or activity data', () => {
       const user = {
         id: 104,

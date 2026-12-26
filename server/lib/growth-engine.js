@@ -52,6 +52,16 @@ const BATCH_DELAY_JITTER_MS = 3000;
 const LEDGER_WINDOW_MS = 24 * 60 * 60 * 1000;
 const followLedger = new Map(); // String(soundcloudId) -> { follows: number[], actions: number[] }
 
+/**
+ * A date as epoch ms, or null. SoundCloud answers 1970-01-01 for every user's
+ * `last_modified` (soundcloud/api#533), which is a placeholder, not a date.
+ */
+function realDateMs(value) {
+  if (!value) return null;
+  const ms = new Date(value).getTime();
+  return ms > 0 ? ms : null;
+}
+
 function ledgerKey(soundcloudId) {
   if (soundcloudId === null || soundcloudId === undefined || soundcloudId === '') return null;
   return String(soundcloudId);
@@ -392,6 +402,7 @@ export class GrowthEngine {
       let genreAffinity = null;
       let candidateGenres = [];
       let genreTokens = new Set();
+      let lastTrackAt = null;
       let skipped = false;
       // Past the time budget, skip the lookup: null affinity keeps the score
       // neutral, exactly like the failed-fetch path below.
@@ -403,6 +414,8 @@ export class GrowthEngine {
         if (tracks && tracks.length > 0) {
           genreAffinity = computeGenreAffinity(tracks, seedGenres);
           candidateGenres = topGenres(tracks, 3);
+          // The first page is newest first, so this is their latest upload.
+          lastTrackAt = tracks[0].created_at;
           genreTokens = new Set();
           for (const t of tracks) for (const g of extractGenres(t)) genreTokens.add(g);
           const sortedTracks = [...tracks].sort((a, b) => (b.likes_count || 0) - (a.likes_count || 0));
@@ -427,7 +440,8 @@ export class GrowthEngine {
         sug.signals.sharedInspirationCount,
         inspirationUserIds.length,
         sug.signals.isRelatedArtist,
-        genreAffinity
+        genreAffinity,
+        lastTrackAt
       );
 
       return {
@@ -512,7 +526,7 @@ export class GrowthEngine {
    * Weights: genre 0.20, overlap 0.25, related 0.15, creator 0.15,
    * activity 0.15, follow-ratio 0.10.
    */
-  scoreCandidate(user, appearancesCount, totalInspirations, isRelated, genreAffinity = null) {
+  scoreCandidate(user, appearancesCount, totalInspirations, isRelated, genreAffinity = null, lastTrackAt = null) {
     const followers = user.followers_count || 0;
     const followings = user.followings_count || 0;
     const tracks = user.track_count || 0;
@@ -533,16 +547,12 @@ export class GrowthEngine {
 
     // E. Activity Recency (15%)
     let activityScore = 0.5; // neutral default
-    if (user.last_modified) {
-      try {
-        const modifiedDate = new Date(user.last_modified);
-        const diffDays = (Date.now() - modifiedDate.getTime()) / (1000 * 60 * 60 * 24);
-        if (diffDays < 30) activityScore = 1.0;
-        else if (diffDays < 90) activityScore = 0.5;
-        else activityScore = 0.1;
-      } catch {
-        activityScore = 0.5;
-      }
+    const activeAt = realDateMs(user.last_modified) ?? realDateMs(lastTrackAt);
+    if (activeAt !== null) {
+      const diffDays = (Date.now() - activeAt) / (1000 * 60 * 60 * 24);
+      if (diffDays < 30) activityScore = 1.0;
+      else if (diffDays < 90) activityScore = 0.5;
+      else activityScore = 0.1;
     }
 
     // F. Genre affinity with the seed scene (20%); neutral when unknown
@@ -561,7 +571,7 @@ export class GrowthEngine {
     // SoundCloud frequently omits both genre metadata and last_modified. Do
     // not present a neutral, partially inferred score as a confident match.
     const hasSceneEvidence = genreAffinity !== null;
-    const hasActivityEvidence = Boolean(user.last_modified);
+    const hasActivityEvidence = activeAt !== null;
     let scoreLabel = score < 40 ? 'low' : 'limited';
     if (hasSceneEvidence && hasActivityEvidence) {
       scoreLabel = 'low';

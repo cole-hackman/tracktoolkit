@@ -59,9 +59,24 @@ export function isAllowedDownloadRedirectTarget(input) {
 // CDN URL or an api.soundcloud.com URL that answers an authenticated GET with
 // a redirect to one. Only the second kind is ever requested with the user's
 // token, and only on this exact host and path family — the same posture as
-// isAllowedDownloadUrl. The shape is from SoundCloud's spec, not yet seen
-// live, so it accepts both `/stream` and `/streams/<kind>`.
-const STREAM_PATH_RE = /^\/tracks\/(?:soundcloud(?::|%3A)tracks(?::|%3A))?\d+\/streams?(?:\/[A-Za-z0-9_-]+)?$/i;
+// isAllowedDownloadUrl. Accepts `/stream`, `/streams/<kind>` and the form
+// SoundCloud returns now, `/streams/<uuid>/<http|hls>` (soundcloud/api#534).
+const STREAM_PATH_RE = /^\/tracks\/(?:soundcloud(?::|%3A)tracks(?::|%3A))?\d+\/streams?(?:\/[A-Za-z0-9_-]+){0,2}$/i;
+
+// Where SoundCloud serves AAC HLS from (soundcloud/api#441). Not a download
+// host, so it is accepted for streams only.
+export const AAC_STREAM_HOST = 'playback.media-streaming.soundcloud.cloud';
+
+export function isAllowedStreamTarget(input) {
+  if (isAllowedDownloadRedirectTarget(input)) return true;
+  if (!input || typeof input !== 'string') return false;
+  try {
+    const url = new URL(input);
+    return url.protocol === 'https:' && url.hostname.toLowerCase() === AAC_STREAM_HOST;
+  } catch {
+    return false;
+  }
+}
 
 export function isAllowedStreamUrl(input) {
   if (!input || typeof input !== 'string') return false;
